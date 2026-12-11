@@ -23,6 +23,8 @@ mod probe {
         },
         /// Vypíše aktuální pozadí každého displeje.
         Current,
+        /// Vypisuje systémové události (změna displejů, přepnutí plochy, probuzení).
+        Watch,
     }
 
     pub fn run() -> Result<(), Box<dyn std::error::Error>> {
@@ -48,8 +50,28 @@ mod probe {
                     println!("{} {}: {path}", d.system_id, d.name);
                 }
             }
+            Cmd::Watch => {
+                println!("hlídám události (čas UTC), ukončení Ctrl+C");
+                let _watcher = awp_macos::watch(mtm, |event| println!("{} {event:?}", utc_time()));
+                awp_macos::run_main_loop(mtm);
+            }
         }
         Ok(())
+    }
+
+    /// Čas `HH:MM:SS.mmm` v UTC (stačí k měření odstupů mezi událostmi).
+    fn utc_time() -> String {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        let secs = now.as_secs() % 86_400;
+        format!(
+            "{:02}:{:02}:{:02}.{:03}",
+            secs / 3600,
+            secs / 60 % 60,
+            secs % 60,
+            now.subsec_millis()
+        )
     }
 }
 

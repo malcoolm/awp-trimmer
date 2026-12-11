@@ -6,12 +6,16 @@ mod displays;
 #[cfg(target_os = "macos")]
 mod error;
 #[cfg(target_os = "macos")]
+mod events;
+#[cfg(target_os = "macos")]
 mod wallpaper;
 
 #[cfg(target_os = "macos")]
 pub use displays::displays;
 #[cfg(target_os = "macos")]
 pub use error::MacError;
+#[cfg(target_os = "macos")]
+pub use events::{SystemEvent, Watcher, run_main_loop, watch};
 #[cfg(target_os = "macos")]
 pub use objc2::MainThreadMarker;
 #[cfg(target_os = "macos")]
