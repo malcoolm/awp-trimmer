@@ -18,14 +18,14 @@ Nástroj: `cargo run -p awp-macos --example awp-probe -- <příkaz>` (dál jen `
 | 1 | `list` se všemi třemi displeji | identity vyplněné, `builtin: true` jen u notebooku, 24" FullHD ≈ 531×299 mm | | |
 | 2 | Jeden 24" otočit na výšku (Nastavení → Monitory → Otočení), `list` | `rotation` R90 nebo R270, `pixel_size` 1080×1920, `physical_mm` na výšku | | |
 | 3 | Zapnout zrcadlení dvou displejů, `list` | `mirror_of` vyplněné u zrcadleného; `cargo test -p awp-macos` projde i se zapnutým zrcadlením | | |
-| 4 | `set` na každý displej zvlášť jiný obrázek | mění se jen zvolený displej, `current` ukáže novou cestu | | |
-| 5 | Po `set` přepnout na jinou plochu (Ctrl+→) | Má jiná plocha nové pozadí? A plocha na druhém monitoru? Platí to i se zapnutým „Zobrazovat na všech plochách“ v Nastavení → Tapeta? | | |
-| 6 | Při běžícím `watch` přepnout plochu, hned `set` | `SpaceChanged`; nastavení proběhne bez potíží; jak moc bliká staré pozadí | | |
+| 4 | `set` na každý displej zvlášť jiný obrázek | mění se jen zvolený displej, `current` ukáže novou cestu | Ověřeno na vestavěném displeji: obrázek ostrý přes celou obrazovku. `current` hned po `set` hlásil ještě staré pozadí, novou cestu až o chvíli později (macOS přepíná asynchronně). Více displejů: čeká se na monitory. | Kontrola „odpovídá pozadí sestavě?“ (spec 7.5) nesmí číst `current` hned po `set`; porovnává se s tím, co aplikace naposledy nastavila. |
+| 5 | Po `set` přepnout na jinou plochu (Ctrl+→) | Má jiná plocha nové pozadí? A plocha na druhém monitoru? Platí to i se zapnutým „Zobrazovat na všech plochách“ v Nastavení → Tapeta? | Vestavěný displej, 2 plochy: nové pozadí na **obou** plochách. Nastavení „Zobrazovat na všech plochách“ bylo **vypnuté**, přesto se změnily obě plochy. | Na této verzi macOS platí `set_wallpaper` pro všechny plochy displeje. Znovunastavení při přepnutí plochy (spec 7.5) je jen pojistka; rozhodne se v plánu automatického přepínání. Ověřit i na sestavě s monitory. |
+| 6 | Při běžícím `watch` přepnout plochu, hned `set` | `SpaceChanged`; nastavení proběhne bez potíží; jak moc bliká staré pozadí | Každé přepnutí plochy = jeden `SpaceChanged` (3 přepnutí → 3 události). Po odemčení po probuzení přijde další `SpaceChanged`. Blikání nebylo potřeba, pozadí už na plochách bylo. | Bez dopadu. |
 | 7 | Při běžícím `watch` zavřít a otevřít notebook | Kolik `DisplaysChanged` přijde a za jak dlouho od první do poslední (podklad pro 2 s ustálení, spec 7.6) | | |
 | 7b | Hned po posledním `DisplaysChanged` z bodu 7 spustit `list` a `current` | Seznam už odpovídá nové sestavě; jinak je potřeba delší ustálení než 2 s | | |
-| 8 | Při běžícím `watch` uspat a probudit Mac | `Woke`; pozadí zůstane | | |
+| 8 | Při běžícím `watch` uspat a probudit Mac | `Woke`; pozadí zůstane | `DisplaysChanged` a za 90 ms `Woke`; pozadí po probuzení zůstalo. | Probuzení vyvolá i `DisplaysChanged`, ustálení sestavy (spec 7.6) ho pokryje; `Woke` je navíc jen pojistka. |
 | 9 | Odpojit a znovu připojit monitor | Vrátí macOS výchozí pozadí? | | |
-| 10 | `set` souboru, přepsat jeho obsah jiným obrázkem, `set` znovu | Zobrazí macOS nový obsah? (spec 7.5 předpokládá, že ne) | | |
+| 10 | `set` souboru, přepsat jeho obsah jiným obrázkem, `set` znovu | Zobrazí macOS nový obsah? (spec 7.5 předpokládá, že ne) | Po přepsání obsahu a novém `set` se stejnou cestou zůstal **starý** obrázek. | Potvrzuje spec 7.5: každé nastavení musí mít nový název souboru. |
 
 ## Shrnutí dopadů
 
