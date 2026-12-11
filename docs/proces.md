@@ -12,8 +12,9 @@ chyba / nápad    ──►   story / epic       ──►    sprint (2 týdny) 
 „k probrání“           kritéria, odhad            priorita, kapacita    ze sprintu            GitHub Release
 ```
 
-Všechno žije na GitHubu: issues v repu a stav na nástěnce (GitHub Project „AWP Trimmer“,
-pole Status, Priorita, Velikost, Sprint). Mimo GitHub se stav neeviduje.
+Všechno žije na GitHubu: issues v repu a stav na nástěnce **[GitHub Project „AWP Trimmer“](https://github.com/users/malcoolm/projects/5)**
+(pole Status, Priorita, Velikost, Sprint; nástěnka je i v záložce *Projects* repozitáře).
+Mimo GitHub se stav neeviduje.
 
 Stavy na nástěnce: **Backlog → Připraveno → Ve sprintu → Rozpracováno → Hotovo**.
 
@@ -138,5 +139,6 @@ ještě nevyšlo.
 ```
 gh issue list --label "k probrání"                     # nová hlášení
 gh issue list --label story --state open               # backlog story
+gh project item-list 5 --owner malcoolm                # nástěnka
 gh auth refresh -s project                             # jednorázově: přístup k Projects z gh
 ```
