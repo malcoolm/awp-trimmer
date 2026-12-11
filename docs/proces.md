@@ -71,7 +71,11 @@ Pak se na nástěnce přesune do **Připraveno**.
 - Commity odkazují na issue: `feat(app): přepnutí sestavy (#1)`. Poslední commit story
   ji uzavírá: `… (closes #1)`.
 - Větší story jdou přes návrh → plán → implementaci; odkazy na spec a plán se dají do issue.
-- Drobnosti ze závěrečné kontroly (review) se opravují ještě před pushem, neodkládají se.
+- **Všechny nálezy ze závěrečné kontroly (review) se opravují ještě před pushem, včetně
+  drobností (minor).** Neodkládají se do dalších story ani na později. Platí i pro Clauda,
+  když postup provádění plánu (skill) nabízí drobnosti odložit. Oprava má test, který před
+  ní selhal; kde to nejde (dokumentace, chování na hardwaru), je to v commitu uvedené
+  a ověří se v `docs/testing-sestavy.md`.
 - Vývoj nemá být zbytečně vázaný na jeden OS: `awp-core` a `xtask` se sestaví a testují na
   Linuxu, Windows i macOS. Aplikace a `awp-macos` jsou jen pro macOS.
 

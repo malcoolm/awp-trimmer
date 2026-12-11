@@ -23,6 +23,9 @@ use objc2_foundation::{NSNotification, NSNotificationName, NSObjectProtocol, NSO
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SystemEvent {
     /// Změnila se konfigurace displejů (připojení, odpojení, rozlišení, otočení, uspořádání).
+    /// Přichází z CoreGraphics pro každý dotčený displej a může předběhnout aktualizaci seznamu
+    /// obrazovek v AppKit: `set_wallpaper` hned po ní může vrátit `DisplayNotFound`. Pozadí se
+    /// proto nastavuje až po ustálení sestavy (spec 7.6), ne přímo z této události.
     DisplaysChanged,
     /// Uživatel přepnul plochu (Space).
     SpaceChanged,
@@ -31,6 +34,12 @@ pub enum SystemEvent {
 }
 
 type Handler = Rc<dyn Fn(SystemEvent)>;
+
+/// Zavolá handler tak, aby jeho panika nepropadla do rámců CoreGraphics nebo Foundation:
+/// panika se vypíše (výchozí panic hook) a událost se zahodí, hlídání běží dál.
+fn deliver(handler: &Handler, event: SystemEvent) {
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handler(event)));
+}
 
 /// Registrace hlídání událostí; zrušením (`Drop`) se hlídání ukončí.
 pub struct Watcher {
@@ -78,7 +87,7 @@ fn observe(
     event: SystemEvent,
     handler: Handler,
 ) -> Retained<ProtocolObject<dyn NSObjectProtocol>> {
-    let block = RcBlock::new(move |_: NonNull<NSNotification>| handler(event));
+    let block = RcBlock::new(move |_: NonNull<NSNotification>| deliver(&handler, event));
     let center = NSWorkspace::sharedWorkspace().notificationCenter();
     // SAFETY: fronta je hlavní fronta, blok se tedy volá jen v hlavním vlákně, kde žije `Rc`
     // s handlerem (blok proto nemusí být Send). `obj` je None (všechny zdroje).
@@ -108,7 +117,7 @@ unsafe extern "C-unwind" fn on_reconfiguration(
     // který žije, dokud je callback registrovaný. Handler se hned naklonuje: smí během volání
     // zrušit `Watcher`, a tím i kontext, na který ukazuje `user_info`.
     let handler = Rc::clone(unsafe { &*user_info.cast::<Handler>() });
-    handler(SystemEvent::DisplaysChanged);
+    deliver(&handler, SystemEvent::DisplaysChanged);
 }
 
 impl Drop for Watcher {
@@ -170,5 +179,18 @@ mod tests {
         // SAFETY: `ptr` ukazuje na `Handler` v `slot`, který je při volání ještě živý.
         unsafe { on_reconfiguration(1, CGDisplayChangeSummaryFlags(0), ptr) };
         assert!(dropped.get(), "po návratu z callbacku se handler uvolní");
+    }
+
+    /// Panika v handleru se zachytí a nepropadne do rámců CoreGraphics nebo Foundation.
+    #[test]
+    fn handler_panic_does_not_unwind_into_system() {
+        let handler: Handler = Rc::new(|_| panic!("chyba v handleru"));
+        let context = Box::new(handler);
+        let ptr = context_ptr(&context);
+        let result = std::panic::catch_unwind(|| {
+            // SAFETY: `ptr` ukazuje na `Handler` v `context`, který žije po celé volání.
+            unsafe { on_reconfiguration(1, CGDisplayChangeSummaryFlags(0), ptr) };
+        });
+        assert!(result.is_ok(), "panika prošla z callbacku ven");
     }
 }
