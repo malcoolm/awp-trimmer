@@ -53,14 +53,16 @@ pub fn watch(mtm: MainThreadMarker, handler: impl Fn(SystemEvent) + 'static) -> 
             context_ptr(&cg_context),
         );
     }
-    let observers = [
-        // SAFETY: statické konstanty AppKit, platné po celou dobu běhu programu.
+    // SAFETY: statické konstanty AppKit, platné po celou dobu běhu programu.
+    let (space_changed, woke) = unsafe {
         (
-            unsafe { NSWorkspaceActiveSpaceDidChangeNotification },
-            SystemEvent::SpaceChanged,
-        ),
-        // SAFETY: dtto.
-        (unsafe { NSWorkspaceDidWakeNotification }, SystemEvent::Woke),
+            NSWorkspaceActiveSpaceDidChangeNotification,
+            NSWorkspaceDidWakeNotification,
+        )
+    };
+    let observers = [
+        (space_changed, SystemEvent::SpaceChanged),
+        (woke, SystemEvent::Woke),
     ]
     .into_iter()
     .map(|(name, event)| observe(name, event, Rc::clone(&handler)))
