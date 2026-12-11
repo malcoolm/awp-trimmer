@@ -1,0 +1,32 @@
+[workspace]
+resolver = "2"
+members = ["crates/awp-core", "xtask"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+# Společná pravidla (převzato z pidtrackeru): žádný unsafe, unwrap ani zapomenuté nedodělky.
+# `.expect("…")` se zprávou je povolené; testy smějí unwrap (clippy.toml).
+# Jediná výjimka pro unsafe je crates/awp-macos (vlastní [lints]).
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1

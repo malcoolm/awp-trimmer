@@ -1,0 +1,2 @@
+# Konce řádků LF i na Windows (testy čtou HTML/CSV fixtury přes include_str!, #43).
+* text=auto eol=lf

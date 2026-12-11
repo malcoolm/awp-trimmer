@@ -1,0 +1,43 @@
+# cargo-deny: zranitelnosti, licence a původ závislostí. Spouští `cargo xtask check` i CI.
+# Každá výjimka má komentář s důvodem a odkazem na issue.
+
+[graph]
+all-features = true
+
+[advisories]
+# Zranitelnosti, unsound a yanked jsou chyba; unmaintained se hlásí jako chyba také.
+version = 2
+yanked = "deny"
+ignore = []
+
+[licenses]
+version = 2
+confidence-threshold = 0.9
+# Seznam povolených licencí převzatý z pidtrackeru; nepoužitá (např. BSD-2-Clause) nevadí.
+unused-allowed-license = "allow"
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    # Další volné licence.
+    "BSL-1.0",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+]
+
+
+[bans]
+wildcards = "deny"
+# Vlastní crate workspace (publish = false) se odkazují cestou bez verze.
+allow-wildcard-paths = true
+multiple-versions = "warn"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
