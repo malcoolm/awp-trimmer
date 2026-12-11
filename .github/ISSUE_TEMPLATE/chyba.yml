@@ -1,0 +1,53 @@
+name: Něco nefunguje
+description: Chyba, divné chování nebo něco, co v aplikaci nedává smysl
+title: "Chyba: "
+labels: ["chyba", "k probrání"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Díky za nahlášení! Hlášení je **veřejné** – nepište sem e-maily ani jiné osobní údaje.
+  - type: textarea
+    id: co
+    attributes:
+      label: Co se stalo
+      description: Co jste dělali a co aplikace udělala.
+      placeholder: Zavřel jsem notebook a na levém monitoru zůstalo výchozí pozadí macOS.
+    validations:
+      required: true
+  - type: textarea
+    id: ocekavani
+    attributes:
+      label: Co jste čekali
+      placeholder: Že se nastaví pozadí uložené pro sestavu bez notebooku.
+  - type: dropdown
+    id: opakovani
+    attributes:
+      label: Stává se to
+      options:
+        - pokaždé
+        - někdy
+        - stalo se jednou
+  - type: textarea
+    id: sestava
+    attributes:
+      label: Sestava monitorů
+      description: Počet monitorů, jejich rozlišení, velikost, otočení a rozmístění.
+      placeholder: 32:9 49" vlevo, 24" FullHD vpravo otočený na výšku, notebook zavřený.
+    validations:
+      required: true
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Snímek obrazovky
+      description: Nepovinné. Obrázek sem stačí přetáhnout nebo vložit.
+  - type: input
+    id: verze
+    attributes:
+      label: Verze aplikace
+      placeholder: 0.1.0
+  - type: input
+    id: macos
+    attributes:
+      label: Verze macOS
+      placeholder: macOS 15.2

@@ -1,0 +1,27 @@
+name: Nápad / přání
+description: Co by aplikace mohla umět nebo dělat jinak
+title: "Nápad: "
+labels: ["nápad", "k probrání"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Díky za nápad! Hlášení je **veřejné** – nepište sem e-maily ani jiné osobní údaje.
+  - type: textarea
+    id: co
+    attributes:
+      label: Co byste chtěli
+      placeholder: Aby šlo nastavit jiný obrázek na každou plochu.
+    validations:
+      required: true
+  - type: textarea
+    id: proc
+    attributes:
+      label: K čemu by to bylo
+      description: V jaké situaci by vám to pomohlo.
+      placeholder: Na pracovní ploše chci klidné pozadí, na osobní fotky.
+  - type: input
+    id: verze
+    attributes:
+      label: Verze aplikace
+      placeholder: 0.1.0
