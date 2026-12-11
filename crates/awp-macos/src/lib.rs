@@ -1,0 +1,14 @@
+//! Vrstva nad macOS: displeje, pozadí a systémové události. Jediné místo s `unsafe`.
+//! Na jiných OS je crate prázdná.
+
+#[cfg(target_os = "macos")]
+mod displays;
+#[cfg(target_os = "macos")]
+mod error;
+
+#[cfg(target_os = "macos")]
+pub use displays::displays;
+#[cfg(target_os = "macos")]
+pub use error::MacError;
+#[cfg(target_os = "macos")]
+pub use objc2::MainThreadMarker;

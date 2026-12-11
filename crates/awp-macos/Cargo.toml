@@ -1,0 +1,42 @@
+[package]
+name = "awp-macos"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+awp-core = { path = "../awp-core" }
+thiserror.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-app-kit = "0.3"
+objc2-core-graphics = "0.3"
+objc2-core-foundation = "0.3"
+block2 = "0.6"
+
+[dev-dependencies]
+clap.workspace = true
+serde_json.workspace = true
+
+# AppKit vyžaduje hlavní vlákno, proto testy bez standardního harnessu.
+[[test]]
+name = "displays"
+harness = false
+
+[[example]]
+name = "awp-probe"
+
+# Jediná crate s povoleným unsafe (volání macOS API). Ostatní pravidla jako ve workspace.
+[lints.rust]
+unsafe_code = "allow"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+unwrap_used = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+undocumented_unsafe_blocks = "deny"

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/awp-core", "xtask"]
+members = ["crates/awp-core", "crates/awp-macos", "xtask"]
 
 [workspace.package]
 version = "0.1.0"
