@@ -21,19 +21,25 @@ use crate::MacError;
 /// Nejvíc displejů, které systém vrátí; víc jich k Macu připojit nejde.
 const MAX_DISPLAYS: u32 = 32;
 
-/// Všechny připojené displeje včetně zrcadlených, rozměry v zobrazené orientaci.
+/// Všechny připojené displeje včetně zrcadlených, rozměry v zobrazené orientaci. Displej,
+/// který nejde přečíst (neaktivní nebo uspaný bez režimu zobrazení, neznámé otočení), se
+/// přeskočí, aby kvůli němu nezmizely ostatní.
 pub fn displays(mtm: MainThreadMarker) -> Result<Vec<Display>, MacError> {
     let names = screen_names(mtm);
-    online_display_ids()?
-        .into_iter()
-        .map(|id| {
-            let name = names
-                .get(&id)
-                .cloned()
-                .unwrap_or_else(|| format!("Displej {id}"));
-            display(id, name)
-        })
-        .collect()
+    Ok(readable_displays(online_display_ids()?, |id| {
+        let name = names
+            .get(&id)
+            .cloned()
+            .unwrap_or_else(|| format!("Displej {id}"));
+        display(id, name)
+    }))
+}
+
+fn readable_displays(
+    ids: Vec<CGDirectDisplayID>,
+    read: impl Fn(CGDirectDisplayID) -> Result<Display, MacError>,
+) -> Vec<Display> {
+    ids.into_iter().filter_map(|id| read(id).ok()).collect()
 }
 
 fn online_display_ids() -> Result<Vec<CGDirectDisplayID>, MacError> {
@@ -108,4 +114,53 @@ fn screen_names(mtm: MainThreadMarker) -> HashMap<CGDirectDisplayID, String> {
             ))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample(id: u32) -> Display {
+        let frame = PointRect {
+            x: 0.0,
+            y: 0.0,
+            width: 1920.0,
+            height: 1080.0,
+        };
+        Display {
+            system_id: id,
+            identity: DisplayIdentity {
+                vendor: 1,
+                model: 2,
+                serial: id,
+            },
+            name: format!("Displej {id}"),
+            builtin: false,
+            pixel_size: PixelSize {
+                width: 1920,
+                height: 1080,
+            },
+            frame,
+            rotation: Rotation::R0,
+            physical_mm: None,
+            mirror_of: None,
+        }
+    }
+
+    /// Displej bez režimu zobrazení nebo s neznámým otočením (neaktivní, uspaný) se přeskočí,
+    /// ostatní se vypíšou.
+    #[test]
+    fn unreadable_display_is_skipped() {
+        let list = readable_displays(vec![1, 2, 3], |id| {
+            if id == 2 {
+                Err(MacError::Api("bez režimu".into()))
+            } else {
+                Ok(sample(id))
+            }
+        });
+        assert_eq!(
+            list.iter().map(|d| d.system_id).collect::<Vec<_>>(),
+            vec![1, 3]
+        );
+    }
 }

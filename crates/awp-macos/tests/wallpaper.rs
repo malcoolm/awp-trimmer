@@ -26,7 +26,12 @@ mod cases {
     }
 
     pub fn current_wallpaper_reads_every_display(mtm: MainThreadMarker) {
-        for d in displays(mtm).expect("výpis displejů") {
+        // Zrcadlený displej nemá vlastní obrazovku ani pozadí (viz `set_wallpaper`).
+        for d in displays(mtm)
+            .expect("výpis displejů")
+            .into_iter()
+            .filter(|d| d.mirror_of.is_none())
+        {
             current_wallpaper(mtm, d.system_id).expect("čtení pozadí");
         }
     }

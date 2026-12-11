@@ -17,7 +17,7 @@ Nástroj: `cargo run -p awp-macos --example awp-probe -- <příkaz>` (dál jen `
 |---|---|---|---|---|
 | 1 | `list` se všemi třemi displeji | identity vyplněné, `builtin: true` jen u notebooku, 24" FullHD ≈ 531×299 mm | | |
 | 2 | Jeden 24" otočit na výšku (Nastavení → Monitory → Otočení), `list` | `rotation` R90 nebo R270, `pixel_size` 1080×1920, `physical_mm` na výšku | | |
-| 3 | Zapnout zrcadlení dvou displejů, `list` | `mirror_of` vyplněné u zrcadleného | | |
+| 3 | Zapnout zrcadlení dvou displejů, `list` | `mirror_of` vyplněné u zrcadleného; `cargo test -p awp-macos` projde i se zapnutým zrcadlením | | |
 | 4 | `set` na každý displej zvlášť jiný obrázek | mění se jen zvolený displej, `current` ukáže novou cestu | | |
 | 5 | Po `set` přepnout na jinou plochu (Ctrl+→) | Má jiná plocha nové pozadí? A plocha na druhém monitoru? Platí to i se zapnutým „Zobrazovat na všech plochách“ v Nastavení → Tapeta? | | |
 | 6 | Při běžícím `watch` přepnout plochu, hned `set` | `SpaceChanged`; nastavení proběhne bez potíží; jak moc bliká staré pozadí | | |

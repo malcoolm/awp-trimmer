@@ -105,8 +105,9 @@ unsafe extern "C-unwind" fn on_reconfiguration(
         return;
     }
     // SAFETY: `user_info` je ukazatel z `context_ptr` na `Handler` v `Watcher::cg_context`,
-    // který žije, dokud je callback registrovaný.
-    let handler = unsafe { &*user_info.cast::<Handler>() };
+    // který žije, dokud je callback registrovaný. Handler se hned naklonuje: smí během volání
+    // zrušit `Watcher`, a tím i kontext, na který ukazuje `user_info`.
+    let handler = Rc::clone(unsafe { &*user_info.cast::<Handler>() });
     handler(SystemEvent::DisplaysChanged);
 }
 
@@ -133,4 +134,41 @@ pub fn run_main_loop(mtm: MainThreadMarker) -> ! {
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
     app.run();
     std::process::exit(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::{Cell, RefCell};
+
+    use super::*;
+
+    /// Handler smí během volání zrušit `Watcher` (a tím kontext callbacku), aniž by se sám
+    /// uvolnil uprostřed běhu.
+    #[test]
+    fn handler_may_drop_its_watcher_context() {
+        struct DropFlag(Rc<Cell<bool>>);
+        impl Drop for DropFlag {
+            fn drop(&mut self) {
+                self.0.set(true);
+            }
+        }
+        let dropped = Rc::new(Cell::new(false));
+        let slot: Rc<RefCell<Option<Box<Handler>>>> = Rc::new(RefCell::new(None));
+        let flag = DropFlag(Rc::clone(&dropped));
+        let (slot_in, dropped_in) = (Rc::clone(&slot), Rc::clone(&dropped));
+        let handler: Handler = Rc::new(move |_| {
+            let _keep = &flag;
+            drop(slot_in.borrow_mut().take());
+            assert!(
+                !dropped_in.get(),
+                "handler se uvolnil během vlastního volání"
+            );
+        });
+        let context = Box::new(handler);
+        let ptr = context_ptr(&context);
+        *slot.borrow_mut() = Some(context);
+        // SAFETY: `ptr` ukazuje na `Handler` v `slot`, který je při volání ještě živý.
+        unsafe { on_reconfiguration(1, CGDisplayChangeSummaryFlags(0), ptr) };
+        assert!(dropped.get(), "po návratu z callbacku se handler uvolní");
+    }
 }

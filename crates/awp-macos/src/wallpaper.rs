@@ -15,7 +15,8 @@ use crate::MacError;
 use crate::displays::screen_display_id;
 
 /// Nastaví obrázek jako pozadí displeje `system_id` bez změny měřítka (obrázek má mít přesně
-/// rozlišení displeje).
+/// rozlišení displeje). Zrcadlený displej (`mirror_of` je vyplněné) nemá vlastní obrazovku
+/// a vrátí `DisplayNotFound`; pozadí se nastavuje displeji, který zrcadlí.
 pub fn set_wallpaper(mtm: MainThreadMarker, system_id: u32, image: &Path) -> Result<(), MacError> {
     std::fs::File::open(image).map_err(|_| MacError::FileNotReadable(image.to_path_buf()))?;
     let screen = screen(mtm, system_id)?;
@@ -43,6 +44,7 @@ pub fn set_wallpaper(mtm: MainThreadMarker, system_id: u32, image: &Path) -> Res
 }
 
 /// Soubor, který je teď pozadím displeje `system_id`; `None`, když systém žádný nehlásí.
+/// Pro zrcadlený displej vrátí `DisplayNotFound` (viz `set_wallpaper`).
 pub fn current_wallpaper(
     mtm: MainThreadMarker,
     system_id: u32,
