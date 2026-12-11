@@ -14,6 +14,15 @@ mod probe {
     enum Cmd {
         /// Vypíše připojené displeje jako JSON.
         List,
+        /// Nastaví obrázek jako pozadí jednoho displeje.
+        Set {
+            /// `system_id` z výpisu `list`.
+            system_id: u32,
+            /// Cesta k obrázku.
+            image: std::path::PathBuf,
+        },
+        /// Vypíše aktuální pozadí každého displeje.
+        Current,
     }
 
     pub fn run() -> Result<(), Box<dyn std::error::Error>> {
@@ -24,6 +33,21 @@ mod probe {
                 "{}",
                 serde_json::to_string_pretty(&awp_macos::displays(mtm)?)?
             ),
+            Cmd::Set { system_id, image } => {
+                let image = std::path::absolute(&image)?;
+                awp_macos::set_wallpaper(mtm, system_id, &image)?;
+                println!("displej {system_id}: {}", image.display());
+            }
+            Cmd::Current => {
+                for d in awp_macos::displays(mtm)? {
+                    let path = match awp_macos::current_wallpaper(mtm, d.system_id) {
+                        Ok(Some(path)) => path.display().to_string(),
+                        Ok(None) => "(žádné)".into(),
+                        Err(err) => format!("({err})"),
+                    };
+                    println!("{} {}: {path}", d.system_id, d.name);
+                }
+            }
         }
         Ok(())
     }

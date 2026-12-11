@@ -26,6 +26,10 @@ serde_json.workspace = true
 name = "displays"
 harness = false
 
+[[test]]
+name = "wallpaper"
+harness = false
+
 [[example]]
 name = "awp-probe"
 

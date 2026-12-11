@@ -5,6 +5,8 @@
 mod displays;
 #[cfg(target_os = "macos")]
 mod error;
+#[cfg(target_os = "macos")]
+mod wallpaper;
 
 #[cfg(target_os = "macos")]
 pub use displays::displays;
@@ -12,3 +14,5 @@ pub use displays::displays;
 pub use error::MacError;
 #[cfg(target_os = "macos")]
 pub use objc2::MainThreadMarker;
+#[cfg(target_os = "macos")]
+pub use wallpaper::{current_wallpaper, set_wallpaper};
