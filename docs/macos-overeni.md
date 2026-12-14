@@ -44,6 +44,6 @@ Nástroj: `cargo run -p awp-macos --example awp-probe -- <příkaz>` (dál jen `
 - **Změny sestavy** (body 7–9): události chodí v jedné dávce během milisekund a displeje
   jsou hned čitelné; 2 s ustálení stačí s rezervou. Změna sestavy může pozadí displeje
   zahodit (bod 7), po ustálení se proto nastavuje znovu.
-- **Otevřené pro spec 7.5** (rozhodne uživatel): kontrolu „odpovídá pozadí?“ při přepnutí
-  plochy nahradit opakovaným nastavením všech displejů; staré soubory sestavy nemazat hned
-  po nastavení, protože na ně dál odkazují plochy, kam se ještě nepřepnulo.
+- **Spec 7.5 upraven** (rozhodnutí uživatele 2026-12-14): po přepnutí plochy se pozadí
+  nastaví znovu všem displejům bez kontroly; staré soubory sestavy se nemažou hned, nechává
+  se jedna předchozí generace.
