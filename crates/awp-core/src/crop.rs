@@ -6,9 +6,13 @@
 //! stran oblasti, obraz se tedy nedeformuje, a výřez nikdy nepřesahuje obrázek, takže na
 //! displejích nezůstane prázdné místo.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 use crate::display::PixelSize;
+use crate::layout::{PhysicalLayout, RectMm};
+use crate::setup::{Setup, SetupMember};
 
 /// Nejmenší výřez jako podíl šířky i výšky obrázku (hranice zoomu).
 const MIN_CROP: f64 = 0.01;
@@ -87,6 +91,109 @@ pub fn clamp_crop(crop: Crop, image: PixelSize, target_aspect: f64) -> Crop {
         width,
         height,
     }
+}
+
+/// Obdélník v pixelech obrázku (desetinný, pro převzorkování).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct SourceRect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// Obrys souvislých displejů v rozložení; `None`, když žádný displej není souvislý.
+pub fn continuous_area(
+    layout: &PhysicalLayout,
+    continuous: &BTreeSet<SetupMember>,
+) -> Option<RectMm> {
+    let rects: Vec<RectMm> = layout
+        .displays
+        .iter()
+        .filter(|d| continuous.contains(&d.member))
+        .map(|d| d.rect)
+        .collect();
+    if rects.is_empty() {
+        return None;
+    }
+    let left = rects.iter().map(|r| r.x).fold(f64::MAX, f64::min);
+    let top = rects.iter().map(|r| r.y).fold(f64::MAX, f64::min);
+    let right = rects.iter().map(|r| r.x + r.width).fold(f64::MIN, f64::max);
+    let bottom = rects
+        .iter()
+        .map(|r| r.y + r.height)
+        .fold(f64::MIN, f64::max);
+    Some(RectMm {
+        x: left,
+        y: top,
+        width: right - left,
+        height: bottom - top,
+    })
+}
+
+/// Obdélník displeje `display` (mm) v pixelech obrázku pro výřez `crop` namapovaný na
+/// `area`. Měřítko je na obou osách stejné (poměr stran výřezu odpovídá oblasti), takže
+/// sousední displeje na sebe v obrázku přesně navazují.
+pub fn source_rect(area: RectMm, crop: Crop, image: PixelSize, display: RectMm) -> SourceRect {
+    let (img_w, img_h) = (f64::from(image.width), f64::from(image.height));
+    let scale = if area.width > 0.0 {
+        crop.width * img_w / area.width
+    } else {
+        0.0
+    };
+    SourceRect {
+        x: crop.x * img_w + (display.x - area.x) * scale,
+        y: crop.y * img_h + (display.y - area.y) * scale,
+        width: display.width * scale,
+        height: display.height * scale,
+    }
+}
+
+/// Displej, na kterém by se obrázek zvětšoval: kolikrát je pixel zdroje větší než pixel
+/// displeje.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LowResolution {
+    pub member: SetupMember,
+    pub magnification: f64,
+}
+
+/// Zvětšení do 3 % se nehlásí: poměr stran z EDID se od poměru pixelů liší o zhruba 1 %,
+/// takže i obrázek přesně v rozlišení displeje vychází nepatrně zvětšený.
+const LOW_RESOLUTION_TOLERANCE: f64 = 1.03;
+
+/// Upozornění na rozlišení pro displeje `members` (v rozložení), výřez namapovaný na
+/// `area`. Cílem je `pixel_size` displeje ze sestavy (do něj se řeže).
+pub fn low_resolution(
+    setup: &Setup,
+    layout: &PhysicalLayout,
+    members: &BTreeSet<SetupMember>,
+    area: RectMm,
+    crop: Crop,
+    image: PixelSize,
+) -> Vec<LowResolution> {
+    setup
+        .displays
+        .iter()
+        .zip(&layout.displays)
+        .filter(|(_, l)| members.contains(&l.member))
+        .filter_map(|(d, l)| {
+            let src = source_rect(area, crop, image, l.rect);
+            let target = d.display.pixel_size;
+            let ratio = |t: u32, s: f64| {
+                if s > 0.0 {
+                    f64::from(t) / s
+                } else {
+                    f64::INFINITY
+                }
+            };
+            let magnification =
+                ratio(target.width, src.width).max(ratio(target.height, src.height));
+            (magnification > LOW_RESOLUTION_TOLERANCE).then(|| LowResolution {
+                member: l.member.clone(),
+                magnification,
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -234,6 +341,134 @@ mod tests {
         for aspect in [0.0, f64::NAN, f64::INFINITY, -1.0] {
             assert_eq!(default_crop(px(1920, 1080), aspect), full);
             assert_eq!(clamp_crop(full, px(1920, 1080), aspect), full);
+        }
+    }
+
+    mod area {
+        use std::collections::{BTreeMap, BTreeSet};
+
+        use super::*;
+        use crate::fixtures::*;
+        use crate::layout::{PhysicalLayout, RectMm, derive_layout};
+        use crate::setup::{Setup, SetupMember};
+
+        fn verified() -> (Setup, PhysicalLayout, BTreeSet<SetupMember>) {
+            let setup = verified_setup();
+            let layout = derive_layout(&setup, 0.0, &BTreeMap::new());
+            let all = setup.displays.iter().map(|d| d.member.clone()).collect();
+            (setup, layout, all)
+        }
+
+        fn rect_close(r: RectMm, x: f64, y: f64, w: f64, h: f64) -> bool {
+            let c = |a: f64, b: f64| (a - b).abs() < 1e-3;
+            c(r.x, x) && c(r.y, y) && c(r.width, w) && c(r.height, h)
+        }
+
+        fn rect_of(
+            layout: &PhysicalLayout,
+            setup: &Setup,
+            id: &crate::display::DisplayIdentity,
+        ) -> RectMm {
+            let m = member(setup, id);
+            layout.displays.iter().find(|d| d.member == m).unwrap().rect
+        }
+
+        #[test]
+        fn continuous_area_of_verified_setup() {
+            let (_, layout, all) = verified();
+            let area = continuous_area(&layout, &all).unwrap();
+            assert!(rect_close(area, 0.0, 0.0, 1060.174, 497.081), "{area:?}");
+        }
+
+        #[test]
+        fn area_of_part_of_displays() {
+            let (setup, layout, _) = verified();
+            let dells: BTreeSet<_> = [member(&setup, &DELL_L), member(&setup, &DELL_R)].into();
+            let area = continuous_area(&layout, &dells).unwrap();
+            assert!(rect_close(area, 0.0, 0.0, 1060.174, 301.451), "{area:?}");
+        }
+
+        #[test]
+        fn no_continuous_display_has_no_area() {
+            let (_, layout, _) = verified();
+            assert_eq!(continuous_area(&layout, &BTreeSet::new()), None);
+        }
+
+        #[test]
+        fn source_rect_of_whole_area_is_whole_crop() {
+            let area = RectMm {
+                x: 10.0,
+                y: 20.0,
+                width: 600.0,
+                height: 500.0,
+            };
+            let crop = Crop {
+                x: 0.2,
+                y: 0.0,
+                width: 0.6,
+                height: 1.0,
+            };
+            let r = source_rect(area, crop, px(1000, 500), area);
+            let c = |a: f64, b: f64| (a - b).abs() < 1e-9;
+            assert!(
+                c(r.x, 200.0) && c(r.y, 0.0) && c(r.width, 600.0) && c(r.height, 500.0),
+                "{r:?}"
+            );
+        }
+
+        #[test]
+        fn source_rects_of_neighbours_meet() {
+            let (setup, layout, all) = verified();
+            let area = continuous_area(&layout, &all).unwrap();
+            let image = px(15360, 4320);
+            let crop = default_crop(image, area.width / area.height);
+            let l = source_rect(area, crop, image, rect_of(&layout, &setup, &DELL_L));
+            let r = source_rect(area, crop, image, rect_of(&layout, &setup, &DELL_R));
+            assert!((l.x + l.width - r.x).abs() < 1e-6, "{l:?} {r:?}");
+        }
+
+        fn warnings(image: PixelSize) -> Vec<LowResolution> {
+            let (setup, layout, all) = verified();
+            let area = continuous_area(&layout, &all).unwrap();
+            let crop = default_crop(image, area.width / area.height);
+            low_resolution(&setup, &layout, &all, area, crop, image)
+        }
+
+        fn magnification(
+            w: &[LowResolution],
+            setup: &Setup,
+            id: &crate::display::DisplayIdentity,
+        ) -> Option<f64> {
+            let m = member(setup, id);
+            w.iter().find(|x| x.member == m).map(|x| x.magnification)
+        }
+
+        #[test]
+        fn small_image_warns_on_every_display() {
+            let setup = verified_setup();
+            let w = warnings(px(1920, 1080));
+            assert_eq!(w.len(), 3);
+            assert!((magnification(&w, &setup, &DELL_L).unwrap() - 2.0).abs() < 1e-4);
+            assert!((magnification(&w, &setup, &BUILTIN).unwrap() - 5.543_481).abs() < 1e-4);
+        }
+
+        #[test]
+        fn large_image_warns_only_where_needed() {
+            let setup = verified_setup();
+            let w = warnings(px(15360, 4320));
+            assert_eq!(w.len(), 1);
+            assert!((magnification(&w, &setup, &BUILTIN).unwrap() - 1.155_181).abs() < 1e-4);
+        }
+
+        #[test]
+        fn exact_resolution_is_not_low() {
+            let setup = Setup::from_displays(&[dell(2, DELL_L, 0.0, 0.0)]);
+            let layout = derive_layout(&setup, 0.0, &BTreeMap::new());
+            let members: BTreeSet<_> = [member(&setup, &DELL_L)].into();
+            let area = layout.displays[0].rect;
+            let image = px(1920, 1080);
+            let crop = default_crop(image, area.width / area.height);
+            assert!(low_resolution(&setup, &layout, &members, area, crop, image).is_empty());
         }
     }
 
