@@ -1,7 +1,9 @@
-//! Vývojové úlohy: `cargo xtask check`.
+//! Vývojové úlohy: `cargo xtask check`, `cargo xtask testovaci-obrazec`.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+mod obrazec;
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
@@ -16,11 +18,21 @@ struct Cli {
 enum Cmd {
     /// Kontroly před commitem a v CI: clippy, cargo deny, testy.
     Check,
+    /// Kontrolní obrazec pro rozložení ze stdin (`awp-probe layout | cargo xtask
+    /// testovaci-obrazec obrazec.png`).
+    TestovaciObrazec {
+        /// Výstupní soubor PNG.
+        vystup: PathBuf,
+        /// Hustota v pixelech na mm (výchozí víc než Retina, nikde se nezvětšuje).
+        #[arg(long, default_value_t = 10.5)]
+        px_na_mm: f64,
+    },
 }
 
 fn main() -> Result<()> {
     match Cli::parse().cmd {
         Cmd::Check => check(),
+        Cmd::TestovaciObrazec { vystup, px_na_mm } => obrazec::run(&vystup, px_na_mm),
     }
 }
 

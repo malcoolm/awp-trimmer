@@ -732,6 +732,9 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "image",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
