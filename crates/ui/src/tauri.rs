@@ -28,9 +28,9 @@ pub async fn aktualni_sestava() -> Result<SetupView, String> {
 pub fn on_setup_changed(f: impl Fn() + 'static) {
     let handler = Closure::<dyn Fn(JsValue)>::new(move |_| f());
     wasm_bindgen_futures::spawn_local(async move {
-        if let Err(e) = listen("sestava-zmenena", &handler).await {
-            leptos::logging::error!("poslech sestava-zmenena selhal: {}", chyba(&e));
+        match listen("sestava-zmenena", &handler).await {
+            Ok(_) => handler.forget(),
+            Err(e) => leptos::logging::error!("poslech sestava-zmenena selhal: {}", chyba(&e)),
         }
-        handler.forget();
     });
 }

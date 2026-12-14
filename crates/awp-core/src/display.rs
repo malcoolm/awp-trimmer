@@ -20,6 +20,16 @@ pub enum Rotation {
 }
 
 impl Rotation {
+    /// Otočení ve stupních (0, 90, 180 nebo 270).
+    pub fn degrees(self) -> u16 {
+        match self {
+            Rotation::R0 => 0,
+            Rotation::R90 => 90,
+            Rotation::R180 => 180,
+            Rotation::R270 => 270,
+        }
+    }
+
     /// Převede úhel ve stupních (s tolerancí ±0,5°) na otočení; jiné úhly nejsou platné.
     pub fn from_degrees(deg: f64) -> Option<Rotation> {
         let normalized = deg.rem_euclid(360.0);
@@ -234,6 +244,14 @@ mod tests {
             })
         );
     }
+    #[test]
+    fn rotation_degrees() {
+        assert_eq!(Rotation::R0.degrees(), 0);
+        assert_eq!(Rotation::R90.degrees(), 90);
+        assert_eq!(Rotation::R180.degrees(), 180);
+        assert_eq!(Rotation::R270.degrees(), 270);
+    }
+
     #[test]
     fn rotation_from_degrees() {
         assert_eq!(Rotation::from_degrees(0.0), Some(Rotation::R0));

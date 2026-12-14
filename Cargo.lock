@@ -180,7 +180,6 @@ version = "0.1.0"
 dependencies = [
  "awp-core",
  "leptos",
- "serde",
  "serde-wasm-bindgen",
  "wasm-bindgen",
  "wasm-bindgen-futures",

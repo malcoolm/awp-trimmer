@@ -1,6 +1,5 @@
 //! Kořenová komponenta: název sestavy a tabulka displejů.
 
-use awp_core::display::Rotation;
 use awp_core::view::{DisplayView, SetupView};
 use leptos::prelude::*;
 
@@ -12,7 +11,7 @@ pub fn App() -> impl IntoView {
     tauri::on_setup_changed(move || sestava.refetch());
 
     view! {
-        <Suspense fallback=|| view! { <p>"Načítám…"</p> }>
+        <Transition fallback=|| view! { <p>"Načítám…"</p> }>
             {move || {
                 sestava
                     .get()
@@ -21,7 +20,7 @@ pub fn App() -> impl IntoView {
                         Err(text) => view! { <p class="chyba">{text}</p> }.into_any(),
                     })
             }}
-        </Suspense>
+        </Transition>
     }
 }
 
@@ -52,7 +51,7 @@ fn Radek(displej: DisplayView) -> impl IntoView {
         "{} × {} px",
         displej.pixel_size.width, displej.pixel_size.height
     );
-    let otoceni = format!("{}°", stupne(displej.rotation));
+    let otoceni = format!("{}°", displej.rotation.degrees());
     let velikost = format!(
         "{} × {} mm",
         displej.size_mm.width.round(),
@@ -66,14 +65,5 @@ fn Radek(displej: DisplayView) -> impl IntoView {
             <td>{velikost}</td>
             <td>{if displej.builtin { "ano" } else { "" }}</td>
         </tr>
-    }
-}
-
-fn stupne(otoceni: Rotation) -> u16 {
-    match otoceni {
-        Rotation::R0 => 0,
-        Rotation::R90 => 90,
-        Rotation::R180 => 180,
-        Rotation::R270 => 270,
     }
 }
