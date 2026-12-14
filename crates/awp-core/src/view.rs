@@ -137,6 +137,7 @@ mod tests {
         for name in ["", "   "] {
             let setup = Setup::from_displays(&[named(dell(2, DELL_L, 0.0, 0.0), name)]);
             assert_eq!(setup_name(&setup), "Neznámý monitor");
+            assert_eq!(setup_view(&setup).displays[0].name, "Neznámý monitor");
         }
     }
 
@@ -170,6 +171,7 @@ mod tests {
         let book = &view.displays[0];
         let source = &setup.displays[0].display;
         assert!(book.builtin);
+        assert_eq!(book.rotation, Rotation::R0);
         assert_eq!(
             book.pixel_size,
             PixelSize {
