@@ -2,3 +2,4 @@
 
 pub mod display;
 pub mod setup;
+pub mod size;
