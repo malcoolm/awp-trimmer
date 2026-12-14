@@ -91,8 +91,7 @@ fn fnv1a64(bytes: &[u8]) -> u64 {
 
 /// Stabilní klíč sestavy (16 malých hex znaků), název adresáře s jejími řezy.
 pub fn setup_key(id: &SetupId) -> String {
-    // Serializace čisté datové struktury nemůže selhat.
-    let bytes = serde_json::to_vec(id).unwrap_or_default();
+    let bytes = serde_json::to_vec(id).expect("serializace SetupId nemůže selhat");
     format!("{:016x}", fnv1a64(&bytes))
 }
 
@@ -132,10 +131,24 @@ impl Store {
         let json =
             serde_json::to_vec_pretty(state).map_err(|e| StoreError::Parse(e.to_string()))?;
         let tmp = self.root.join(STATE_TMP_FILE);
-        std::fs::write(&tmp, json).map_err(|e| io_error(tmp.clone(), &e))?;
         let path = self.root.join(STATE_FILE);
-        std::fs::rename(&tmp, &path).map_err(|e| io_error(path, &e))
+        let result = write_synced(&tmp, &json)
+            .map_err(|e| io_error(tmp.clone(), &e))
+            .and_then(|()| std::fs::rename(&tmp, &path).map_err(|e| io_error(path, &e)));
+        if result.is_err() {
+            // Úklid dočasného souboru, chyba zápisu se vrací dál.
+            let _ = std::fs::remove_file(&tmp);
+        }
+        result
     }
+}
+
+/// Zapíše soubor a před návratem ho synchronizuje na disk.
+fn write_synced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut file = std::fs::File::create(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
 }
 
 fn io_error(path: PathBuf, e: &std::io::Error) -> StoreError {
@@ -148,7 +161,6 @@ fn io_error(path: PathBuf, e: &std::io::Error) -> StoreError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::display::PixelSize;
     use crate::fixtures::{self, DELL_L, DELL_R};
     use crate::setup::Setup;
 
@@ -191,6 +203,29 @@ mod tests {
             fixtures::dell(2, DELL_R, 2560.0, 0.0),
         ]);
         assert_ne!(key, setup_key(&dells.id()));
+    }
+
+    #[test]
+    fn setup_key_pinned() {
+        // Hlídá tiché změny serializace `SetupId`: ty by osiřely uložené řezy.
+        assert_eq!(
+            setup_key(&fixtures::verified_setup().id()),
+            "a3ded7676d2cbd74"
+        );
+    }
+
+    #[test]
+    fn save_overwrites_existing() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let mut a = State::default();
+        a.record(stored(1));
+        store.save(&a).unwrap();
+        let mut b = State::default();
+        b.record(stored(2));
+        store.save(&b).unwrap();
+        assert_eq!(store.load().unwrap(), b);
+        assert!(!dir.path().join("state.json.tmp").exists());
     }
 
     #[test]
