@@ -34,6 +34,16 @@ pub fn display_size_mm(display: &Display, diagonal_in: Option<f64>) -> SizeMm {
     }
 
     if let Some(reported) = display.physical_mm.filter(|mm| is_sane(*mm, px_w, px_h)) {
+        // EDID udává rozměry zaokrouhleně, poměr stran se od poměru pixelů liší o zhruba
+        // 1 %. Panely mají čtvercové pixely, proto se zachová úhlopříčka a poměr stran se
+        // vezme z pixelů: obrázek v rozlišení displeje pak padne pixel na pixel.
+        if px_diagonal > 0.0 {
+            let mm = reported.width.hypot(reported.height) / px_diagonal;
+            return SizeMm {
+                width: px_w * mm,
+                height: px_h * mm,
+            };
+        }
         return reported;
     }
 
@@ -107,9 +117,9 @@ mod tests {
     }
 
     #[test]
-    fn reported_size_is_used_when_sane() {
+    fn sane_reported_size_keeps_diagonal_with_square_pixels() {
         let d = ext(1920, 1080, Some((530.087, 301.451)), false);
-        assert_mm(display_size_mm(&d, None), 530.087, 301.451);
+        assert_mm(display_size_mm(&d, None), 531.493_118, 298.964_879);
     }
 
     #[test]
@@ -151,8 +161,8 @@ mod tests {
     #[test]
     fn diagonal_override_out_of_range_is_ignored() {
         let d = ext(1920, 1080, Some((530.087, 301.451)), false);
-        assert_mm(display_size_mm(&d, Some(1e308)), 530.087, 301.451);
-        assert_mm(display_size_mm(&d, Some(3.0)), 530.087, 301.451);
+        assert_mm(display_size_mm(&d, Some(1e308)), 531.493_118, 298.964_879);
+        assert_mm(display_size_mm(&d, Some(3.0)), 531.493_118, 298.964_879);
     }
 
     #[test]
@@ -172,7 +182,7 @@ mod tests {
             width: 1920,
             height: 1080,
         });
-        assert_mm(display_size_mm(&d, None), 530.087, 301.451);
+        assert_mm(display_size_mm(&d, None), 531.493_118, 298.964_879);
     }
 
     #[test]

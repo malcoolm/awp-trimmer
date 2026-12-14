@@ -452,8 +452,8 @@ mod tests {
         let (s, l) = layout(&verified_displays(), 0.0);
         let (nb, left, right) = (rect_of(&l, &s, 1), rect_of(&l, &s, 2), rect_of(&l, &s, 3));
         assert!(close(left.x, 0.0) && close(left.y, 0.0), "{left:?}");
-        assert!(close(right.x, 530.087) && close(right.y, 0.0), "{right:?}");
-        assert!(close(nb.x, 356.288) && close(nb.y, 301.451), "{nb:?}");
+        assert!(close(right.x, 531.493) && close(right.y, 0.0), "{right:?}");
+        assert!(close(nb.x, 357.633) && close(nb.y, 298.965), "{nb:?}");
         assert!(no_overlaps(&l));
     }
 
@@ -643,7 +643,7 @@ mod tests {
             10.0,
         );
         let right = rect_of(&l, &s, 3);
-        assert!(close(right.x, 540.087) && close(right.y, 0.0), "{right:?}");
+        assert!(close(right.x, 541.493) && close(right.y, 0.0), "{right:?}");
     }
 
     #[test]
@@ -701,7 +701,7 @@ mod tests {
             close(wide.y + wide.height, tall.y + tall.height),
             "{wide:?} {tall:?}"
         );
-        assert!(close(tall.x, 1196.0), "{tall:?}");
+        assert!(close(tall.x, 1195.902), "{tall:?}");
     }
 
     #[test]
@@ -759,7 +759,7 @@ mod tests {
             .map(|d| d.rect.y + d.rect.height)
             .fold(0.0, f64::max);
         assert!(
-            close(right, 1060.174) && close(bottom, 602.902),
+            close(right, 1062.986) && close(bottom, 597.930),
             "{right} {bottom}"
         );
     }

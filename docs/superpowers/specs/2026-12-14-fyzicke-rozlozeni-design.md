@@ -34,7 +34,9 @@ velikosti vezme v mm.
 - **Volba návrhu:** fyzická velikost z EDID je nesmyslná, když se její poměr stran liší od
   poměru pixelů o víc než 10 % nebo úhlopříčka vychází mimo 7–100"; pak se odhadne z pixelů
   hustotou 220 ppi (vestavěný displej) nebo 110 ppi (externí). Zadaná úhlopříčka v palcích
-  má vždy přednost.
+  má vždy přednost. Rozumná velikost z EDID se použije jen pro úhlopříčku, poměr stran se
+  vezme z pixelů (panely mají čtvercové pixely, EDID zaokrouhluje); obrázek v rozlišení
+  displeje pak padne pixel na pixel (doplněno po kontrole #6, 2026-12-14).
 - **Volba návrhu:** sousedství se ukládá jako množina dvojic členů sestavy se stranou;
   „rozložení se změnilo“ = množina se liší (spec 7.3: kontrola po každé změně sestavy).
 

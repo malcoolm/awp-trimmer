@@ -5,9 +5,10 @@ use std::io::{Cursor, Write};
 use std::path::Path;
 
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+use image::metadata::Orientation;
 use image::{
-    DynamicImage, ExtendedColorType, ImageDecoder, ImageEncoder, ImageFormat, ImageReader, Rgb,
-    RgbImage,
+    DynamicImage, ExtendedColorType, ImageDecoder, ImageEncoder, ImageFormat, ImageReader, Limits,
+    Rgb, RgbImage,
 };
 
 use crate::crop::{Crop, SourceRect, clamp_crop, source_rect};
@@ -24,6 +25,8 @@ pub enum SliceError {
     UnsupportedFormat,
     #[error("obrázek je poškozený: {0}")]
     Decode(String),
+    #[error("obrázek je příliš velký")]
+    TooLarge,
     #[error("řez nejde uložit: {0}")]
     Encode(String),
 }
@@ -32,13 +35,26 @@ pub enum SliceError {
 fn decode_error(e: image::ImageError) -> SliceError {
     match e {
         image::ImageError::Unsupported(_) => SliceError::UnsupportedFormat,
+        image::ImageError::Limits(_) => SliceError::TooLarge,
         e => SliceError::Decode(e.to_string()),
     }
 }
 
+/// Nejvíc paměti pro dekódovaný obrázek: 3 GiB pojme fotku přes 250 Mpx, ale zastaví
+/// „bombu“, která v malém souboru deklaruje obří rozměry.
+const MAX_DECODED_BYTES: u64 = 3 << 30;
+
+/// Načtený obrázek: pixely RGB a barevný profil originálu (ICC), který se předá řezům.
+#[derive(Debug, Clone)]
+pub struct LoadedImage {
+    pub pixels: RgbImage,
+    pub icc_profile: Option<Vec<u8>>,
+}
+
 /// Načte obrázek JPEG, PNG nebo WebP podle obsahu (ne přípony), použije orientaci z EXIF
-/// a vrátí RGB (průhlednost složená na černou). Originál se jen čte.
-pub fn load_image(path: &Path) -> Result<RgbImage, SliceError> {
+/// (poškozený EXIF se přeskočí) a vrátí RGB (průhlednost složená na černou) s barevným
+/// profilem. Originál se jen čte.
+pub fn load_image(path: &Path) -> Result<LoadedImage, SliceError> {
     let bytes = std::fs::read(path)?;
     let format = match image::guess_format(&bytes) {
         Ok(f @ (ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::WebP)) => f,
@@ -46,15 +62,33 @@ pub fn load_image(path: &Path) -> Result<RgbImage, SliceError> {
     };
     let reader = ImageReader::with_format(Cursor::new(bytes), format);
     let mut decoder = reader.into_decoder().map_err(decode_error)?;
-    let orientation = decoder.orientation().map_err(decode_error)?;
+    let mut limits = Limits::default();
+    limits.max_alloc = Some(MAX_DECODED_BYTES);
+    decoder.set_limits(limits.clone()).map_err(decode_error)?;
+    limits
+        .reserve(decoder.total_bytes())
+        .map_err(decode_error)?;
+    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    let icc_profile = decoder.icc_profile().ok().flatten();
     let mut image = DynamicImage::from_decoder(decoder).map_err(decode_error)?;
     image.apply_orientation(orientation);
-    let rgba = image.to_rgba8();
-    Ok(RgbImage::from_fn(rgba.width(), rgba.height(), |x, y| {
-        let [r, g, b, a] = rgba.get_pixel(x, y).0;
-        let over_black = |c: u8| ((u16::from(c) * u16::from(a) + 127) / 255) as u8;
-        Rgb([over_black(r), over_black(g), over_black(b)])
-    }))
+    let pixels = if image.color().has_alpha() {
+        let rgba = image.into_rgba8();
+        let (w, h) = rgba.dimensions();
+        let mut rgb = Vec::with_capacity(w as usize * h as usize * 3);
+        for px in rgba.pixels() {
+            let [r, g, b, a] = px.0;
+            let over_black = |c: u8| ((u16::from(c) * u16::from(a) + 127) / 255) as u8;
+            rgb.extend_from_slice(&[over_black(r), over_black(g), over_black(b)]);
+        }
+        RgbImage::from_raw(w, h, rgb).expect("velikost bufferu odpovídá rozměrům")
+    } else {
+        image.into_rgb8()
+    };
+    Ok(LoadedImage {
+        pixels,
+        icc_profile,
+    })
 }
 
 /// Řez jednoho displeje (člena sestavy; zrcadlená skupina má jeden řez).
@@ -86,8 +120,13 @@ fn axis_weights(dst: u32, start: f64, len: f64, src_len: u32) -> Vec<Vec<(usize,
     let scale = ratio.max(1.0);
     let support = 2.0 * scale;
     let last = i64::from(src_len) - 1;
-    let lo = ((start - 0.5).ceil() as i64).clamp(0, last);
-    let hi = ((start + len - 0.5).floor() as i64).clamp(lo, last);
+    let mut lo = ((start - 0.5).ceil() as i64).clamp(0, last);
+    let mut hi = ((start + len - 0.5).floor() as i64).clamp(0, last);
+    if hi < lo {
+        // Obdélník užší než pixel bez středu uvnitř: pixel, který obsahuje jeho střed.
+        let covering = ((start + len / 2.0).floor() as i64).clamp(0, last);
+        (lo, hi) = (covering, covering);
+    }
     (0..dst)
         .map(|i| {
             let center = start + (f64::from(i) + 0.5) * ratio;
@@ -119,7 +158,7 @@ fn axis_weights(dst: u32, start: f64, len: f64, src_len: u32) -> Vec<Vec<(usize,
 
 /// Převzorkuje desetinný obdélník `src` (pixely obrázku) na `size`. Vzorkuje přímo
 /// z desetinných souřadnic (bez zaokrouhlení na celé pixely), takže sousední řezy
-/// navazují; nic mimo obdélník se nepoužije (přesah za obrázek vyplní jeho okraj).
+/// navazují; nic mimo obdélník se nepoužije a obdélník se omezí na obrázek.
 pub fn resample(image: &RgbImage, src: SourceRect, size: PixelSize) -> RgbImage {
     let (w, h) = (size.width, size.height);
     if w == 0 || h == 0 || image.width() == 0 || image.height() == 0 {
@@ -138,8 +177,14 @@ pub fn resample(image: &RgbImage, src: SourceRect, size: PixelSize) -> RgbImage 
             height: f64::from(image.height()),
         }
     };
-    let xs = axis_weights(w, src.x, src.width, image.width());
-    let ys = axis_weights(h, src.y, src.height, image.height());
+    // Obdélník omezený na obrázek: obří rozměry by jinak roztáhly jádro i smyčky.
+    let (img_w, img_h) = (f64::from(image.width()), f64::from(image.height()));
+    let x0 = src.x.clamp(0.0, img_w);
+    let y0 = src.y.clamp(0.0, img_h);
+    let x1 = (src.x + src.width).clamp(x0, img_w);
+    let y1 = (src.y + src.height).clamp(y0, img_h);
+    let xs = axis_weights(w, x0, x1 - x0, image.width());
+    let ys = axis_weights(h, y0, y1 - y0, image.height());
     // Vodorovně jen řádky, které svislý průchod potřebuje.
     let first_row = ys.iter().flatten().map(|(k, _)| *k).min().unwrap_or(0);
     let last_row = ys.iter().flatten().map(|(k, _)| *k).max().unwrap_or(0);
@@ -197,12 +242,9 @@ pub fn slice(
         .iter()
         .filter(|l| members.contains(&l.member))
         .filter_map(|l| {
-            let target = setup
-                .displays
-                .iter()
-                .find(|d| d.member == l.member)?
-                .display
-                .pixel_size;
+            let found = setup.displays.iter().find(|d| d.member == l.member);
+            debug_assert!(found.is_some(), "člen rozložení chybí v sestavě");
+            let target = found?.display.pixel_size;
             let src = source_rect(area, crop, size, l.rect);
             Some(Slice {
                 member: l.member.clone(),
@@ -212,20 +254,42 @@ pub fn slice(
         .collect()
 }
 
-/// Uloží řez jako PNG (originál se nikdy nepřepisuje: volající dává novou cestu).
-pub fn save_png(image: &RgbImage, path: &Path) -> Result<(), SliceError> {
+/// Uloží řez jako PNG s barevným profilem originálu. Soubor musí být nový (existující
+/// cesta, třeba originál, se nepřepíše); při chybě se rozepsaný soubor smaže.
+pub fn save_png(
+    image: &RgbImage,
+    icc_profile: Option<&[u8]>,
+    path: &Path,
+) -> Result<(), SliceError> {
     let encode = |e: &dyn std::fmt::Display| SliceError::Encode(e.to_string());
-    let file = std::fs::File::create(path).map_err(|e| encode(&e))?;
-    let mut writer = std::io::BufWriter::new(file);
-    PngEncoder::new_with_quality(&mut writer, CompressionType::Fast, FilterType::Adaptive)
-        .write_image(
-            image.as_raw(),
-            image.width(),
-            image.height(),
-            ExtendedColorType::Rgb8,
-        )
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
         .map_err(|e| encode(&e))?;
-    writer.flush().map_err(|e| encode(&e))
+    let written = (|| {
+        let mut writer = std::io::BufWriter::new(file);
+        let mut encoder =
+            PngEncoder::new_with_quality(&mut writer, CompressionType::Fast, FilterType::Adaptive);
+        if let Some(profile) = icc_profile {
+            encoder
+                .set_icc_profile(profile.to_vec())
+                .map_err(|e| encode(&e))?;
+        }
+        encoder
+            .write_image(
+                image.as_raw(),
+                image.width(),
+                image.height(),
+                ExtendedColorType::Rgb8,
+            )
+            .map_err(|e| encode(&e))?;
+        writer.flush().map_err(|e| encode(&e))
+    })();
+    if written.is_err() {
+        let _ = std::fs::remove_file(path);
+    }
+    written
 }
 
 #[cfg(test)]
@@ -261,6 +325,10 @@ mod tests {
         out
     }
 
+    fn pixels(path: &Path) -> RgbImage {
+        load_image(path).unwrap().pixels
+    }
+
     fn write(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {
         let path = dir.join(name);
         std::fs::write(&path, bytes).unwrap();
@@ -283,9 +351,9 @@ mod tests {
             .unwrap();
         let webp = write(dir.path(), "a.webp", &webp);
 
-        assert_eq!(load_image(&png).unwrap(), img);
-        assert_eq!(load_image(&webp).unwrap(), img);
-        assert_eq!(load_image(&jpeg).unwrap().dimensions(), (4, 3));
+        assert_eq!(pixels(&png), img);
+        assert_eq!(pixels(&webp), img);
+        assert_eq!(pixels(&jpeg).dimensions(), (4, 3));
     }
 
     #[test]
@@ -293,7 +361,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let img = pattern(4, 3);
         let path = write(dir.path(), "obrazek.jpg", &png_bytes(&img, None));
-        assert_eq!(load_image(&path).unwrap(), img);
+        assert_eq!(pixels(&path), img);
     }
 
     #[test]
@@ -341,7 +409,7 @@ mod tests {
             .write_image(img.as_raw(), 2, 1, ExtendedColorType::Rgba8)
             .unwrap();
         let path = write(dir.path(), "a.png", &bytes);
-        let loaded = load_image(&path).unwrap();
+        let loaded = pixels(&path);
         assert_eq!(loaded.get_pixel(0, 0), &Rgb([0, 0, 0]));
         assert_eq!(loaded.get_pixel(1, 0), &Rgb([200, 100, 50]));
     }
@@ -368,9 +436,133 @@ mod tests {
             "a.png",
             &png_bytes(&img, Some(exif_orientation(6))),
         );
-        let loaded = load_image(&path).unwrap();
+        let loaded = pixels(&path);
         assert_eq!(loaded.dimensions(), (2, 4));
         assert_eq!(loaded.get_pixel(0, 0), img.get_pixel(0, 1));
+    }
+
+    /// PNG s hlavičkou `width`×`height` RGBA a prázdnými daty (jen hlavička, k testu mezí).
+    fn png_header_only(width: u32, height: u32) -> Vec<u8> {
+        fn crc(data: &[u8]) -> u32 {
+            let mut c = 0xFFFF_FFFFu32;
+            for &b in data {
+                c ^= u32::from(b);
+                for _ in 0..8 {
+                    c = if c & 1 != 0 {
+                        0xEDB8_8320 ^ (c >> 1)
+                    } else {
+                        c >> 1
+                    };
+                }
+            }
+            !c
+        }
+        fn chunk(out: &mut Vec<u8>, kind: &[u8], data: &[u8]) {
+            out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+            let mut body = kind.to_vec();
+            body.extend_from_slice(data);
+            out.extend_from_slice(&body);
+            out.extend_from_slice(&crc(&body).to_be_bytes());
+        }
+        let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+        let mut ihdr = width.to_be_bytes().to_vec();
+        ihdr.extend_from_slice(&height.to_be_bytes());
+        ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
+        chunk(&mut out, b"IHDR", &ihdr);
+        chunk(
+            &mut out,
+            b"IDAT",
+            &[0x78, 0x9c, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01],
+        );
+        chunk(&mut out, b"IEND", &[]);
+        out
+    }
+
+    #[test]
+    fn oversized_image_is_too_large() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write(dir.path(), "bomba.png", &png_header_only(40_000, 40_000));
+        assert!(
+            matches!(load_image(&path), Err(SliceError::TooLarge)),
+            "{:?}",
+            load_image(&path)
+        );
+    }
+
+    #[test]
+    fn color_profile_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let profile = b"profil ICC pro test".to_vec();
+        let img = pattern(4, 3);
+        let mut bytes = Vec::new();
+        let mut enc = PngEncoder::new(&mut bytes);
+        enc.set_icc_profile(profile.clone()).unwrap();
+        enc.write_image(img.as_raw(), 4, 3, ExtendedColorType::Rgb8)
+            .unwrap();
+        let path = write(dir.path(), "a.png", &bytes);
+        let loaded = load_image(&path).unwrap();
+        assert_eq!(loaded.icc_profile.as_deref(), Some(profile.as_slice()));
+        let out = dir.path().join("rez.png");
+        save_png(&loaded.pixels, loaded.icc_profile.as_deref(), &out).unwrap();
+        assert_eq!(load_image(&out).unwrap().icc_profile, Some(profile));
+    }
+
+    #[test]
+    fn broken_exif_is_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        let img = pattern(4, 2);
+        let path = write(
+            dir.path(),
+            "a.png",
+            &png_bytes(&img, Some(b"MM\x00\x2a\xff\xff".to_vec())),
+        );
+        assert_eq!(pixels(&path), img);
+    }
+
+    #[test]
+    fn exif_orientation_in_jpeg_and_webp() {
+        let dir = tempfile::tempdir().unwrap();
+        let img = pattern(4, 2);
+        let mut jpeg = Vec::new();
+        let mut enc = JpegEncoder::new_with_quality(&mut jpeg, 100);
+        enc.set_exif_metadata(exif_orientation(6)).unwrap();
+        enc.write_image(img.as_raw(), 4, 2, ExtendedColorType::Rgb8)
+            .unwrap();
+        let jpeg = write(dir.path(), "a.jpg", &jpeg);
+        assert_eq!(pixels(&jpeg).dimensions(), (2, 4));
+        let mut webp = Vec::new();
+        let mut enc = WebPEncoder::new_lossless(&mut webp);
+        enc.set_exif_metadata(exif_orientation(6)).unwrap();
+        enc.write_image(img.as_raw(), 4, 2, ExtendedColorType::Rgb8)
+            .unwrap();
+        let webp = write(dir.path(), "a.webp", &webp);
+        let loaded = pixels(&webp);
+        assert_eq!(loaded.dimensions(), (2, 4));
+        assert_eq!(loaded.get_pixel(0, 0), img.get_pixel(0, 1));
+    }
+
+    #[test]
+    fn transparent_webp_becomes_black() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut img = RgbaImage::new(2, 1);
+        img.put_pixel(0, 0, Rgba([200, 100, 50, 0]));
+        img.put_pixel(1, 0, Rgba([200, 100, 50, 255]));
+        let mut bytes = Vec::new();
+        WebPEncoder::new_lossless(&mut bytes)
+            .write_image(img.as_raw(), 2, 1, ExtendedColorType::Rgba8)
+            .unwrap();
+        let loaded = pixels(&write(dir.path(), "a.webp", &bytes));
+        assert_eq!(loaded.get_pixel(0, 0), &Rgb([0, 0, 0]));
+        assert_eq!(loaded.get_pixel(1, 0), &Rgb([200, 100, 50]));
+    }
+
+    #[test]
+    fn save_png_does_not_overwrite() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write(dir.path(), "original.png", b"puvodni obsah");
+        let result = save_png(&pattern(4, 3), None, &path);
+        assert!(matches!(result, Err(SliceError::Encode(_))));
+        assert_eq!(std::fs::read(&path).unwrap(), b"puvodni obsah");
     }
 
     mod slicing {
@@ -443,6 +635,71 @@ mod tests {
                 .iter()
                 .map(|d| slice_of(slices, &d.member).dimensions())
                 .collect()
+        }
+
+        #[test]
+        fn exact_resolution_slice_keeps_pixels() {
+            let p = prepare(&[dell(2, DELL_L, 0.0, 0.0)], 0.0);
+            let img = RgbImage::from_fn(1920, 1080, |x, y| {
+                Rgb([(x % 256) as u8, (y % 256) as u8, ((x * y) % 251) as u8])
+            });
+            let slices = run(&p, &img);
+            assert!(
+                slices[0].image == img,
+                "řez se liší od obrázku v rozlišení displeje"
+            );
+        }
+
+        #[test]
+        fn subpixel_rect_uses_covering_pixel() {
+            let img = RgbImage::from_fn(20, 1, |x, _| Rgb([(x * 10) as u8, 0, 0]));
+            let src = SourceRect {
+                x: 10.6,
+                y: 0.0,
+                width: 0.3,
+                height: 1.0,
+            };
+            let out = resample(
+                &img,
+                src,
+                PixelSize {
+                    width: 1,
+                    height: 1,
+                },
+            );
+            assert_eq!(out.get_pixel(0, 0).0[0], 100);
+        }
+
+        #[test]
+        fn huge_rect_is_limited_to_image() {
+            let img = RgbImage::from_fn(8, 8, |x, y| Rgb([(x * 30) as u8, (y * 30) as u8, 0]));
+            let size = PixelSize {
+                width: 4,
+                height: 4,
+            };
+            let huge = SourceRect {
+                x: 0.0,
+                y: 0.0,
+                width: 1e9,
+                height: 8.0,
+            };
+            let whole = SourceRect {
+                x: 0.0,
+                y: 0.0,
+                width: 8.0,
+                height: 8.0,
+            };
+            assert_eq!(resample(&img, huge, size), resample(&img, whole, size));
+        }
+
+        #[cfg(debug_assertions)]
+        #[test]
+        #[should_panic(expected = "člen rozložení chybí v sestavě")]
+        fn member_missing_from_setup_panics_in_debug() {
+            let p = prepare(&verified_displays(), 0.0);
+            let dells = Setup::from_displays(&verified_displays()[1..]);
+            let img = RgbImage::from_pixel(96, 45, Rgb([1, 2, 3]));
+            slice(&img, &dells, &p.layout, &p.all, p.area, crop_for(&p, &img));
         }
 
         #[test]
@@ -646,16 +903,13 @@ mod tests {
         fn original_is_unchanged() {
             let dir = tempfile::tempdir().unwrap();
             let original = dir.path().join("original.png");
-            save_png(
-                &RgbImage::from_fn(192, 54, |x, y| Rgb([x as u8, y as u8, 7])),
-                &original,
-            )
-            .unwrap();
+            let source = RgbImage::from_fn(192, 54, |x, y| Rgb([x as u8, y as u8, 7]));
+            save_png(&source, None, &original).unwrap();
             let before = std::fs::read(&original).unwrap();
-            let img = load_image(&original).unwrap();
+            let img = pixels(&original);
             let p = two_dells(0.0);
             for (i, s) in run(&p, &img).iter().enumerate() {
-                save_png(&s.image, &dir.path().join(format!("rez-{i}.png"))).unwrap();
+                save_png(&s.image, None, &dir.path().join(format!("rez-{i}.png"))).unwrap();
             }
             assert_eq!(std::fs::read(&original).unwrap(), before);
         }
@@ -665,8 +919,8 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("rez.png");
             let img = RgbImage::from_fn(5, 4, |x, y| Rgb([(x * 50) as u8, (y * 60) as u8, 9]));
-            save_png(&img, &path).unwrap();
-            assert_eq!(load_image(&path).unwrap(), img);
+            save_png(&img, None, &path).unwrap();
+            assert_eq!(pixels(&path), img);
         }
     }
 }

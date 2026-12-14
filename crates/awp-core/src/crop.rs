@@ -161,9 +161,8 @@ pub struct LowResolution {
     pub magnification: f64,
 }
 
-/// Zvětšení do 3 % se nehlásí: poměr stran z EDID se od poměru pixelů liší o zhruba 1 %,
-/// takže i obrázek přesně v rozlišení displeje vychází nepatrně zvětšený.
-const LOW_RESOLUTION_TOLERANCE: f64 = 1.03;
+/// Zvětšení do 1 % se nehlásí (zaokrouhlení u obrázku přesně v rozlišení displeje).
+const LOW_RESOLUTION_TOLERANCE: f64 = 1.01;
 
 /// Upozornění na rozlišení pro displeje `members` (v rozložení), výřez namapovaný na
 /// `area`. Cílem je `pixel_size` displeje ze sestavy (do něj se řeže).
@@ -435,7 +434,7 @@ mod tests {
         fn continuous_area_of_verified_setup() {
             let (_, layout, all) = verified();
             let area = continuous_area(&layout, &all).unwrap();
-            assert!(rect_close(area, 0.0, 0.0, 1060.174, 497.081), "{area:?}");
+            assert!(rect_close(area, 0.0, 0.0, 1062.986, 494.595), "{area:?}");
         }
 
         #[test]
@@ -443,7 +442,7 @@ mod tests {
             let (setup, layout, _) = verified();
             let dells: BTreeSet<_> = [member(&setup, &DELL_L), member(&setup, &DELL_R)].into();
             let area = continuous_area(&layout, &dells).unwrap();
-            assert!(rect_close(area, 0.0, 0.0, 1060.174, 301.451), "{area:?}");
+            assert!(rect_close(area, 0.0, 0.0, 1062.986, 298.965), "{area:?}");
         }
 
         #[test]
@@ -507,7 +506,7 @@ mod tests {
             let w = warnings(px(1920, 1080));
             assert_eq!(w.len(), 3);
             assert!((magnification(&w, &setup, &DELL_L).unwrap() - 2.0).abs() < 1e-4);
-            assert!((magnification(&w, &setup, &BUILTIN).unwrap() - 5.543_481).abs() < 1e-4);
+            assert!((magnification(&w, &setup, &BUILTIN).unwrap() - 5.558_183).abs() < 1e-4);
         }
 
         #[test]
@@ -515,7 +514,7 @@ mod tests {
             let setup = verified_setup();
             let w = warnings(px(15360, 4320));
             assert_eq!(w.len(), 1);
-            assert!((magnification(&w, &setup, &BUILTIN).unwrap() - 1.155_181).abs() < 1e-4);
+            assert!((magnification(&w, &setup, &BUILTIN).unwrap() - 1.149_400).abs() < 1e-4);
         }
 
         #[test]
@@ -527,7 +526,7 @@ mod tests {
             layout.displays.reverse();
             let w = low_resolution(&setup, &layout, &all, area, crop, image);
             assert_eq!(w.len(), 1, "{w:?}");
-            assert!((magnification(&w, &setup, &BUILTIN).unwrap() - 1.155_181).abs() < 1e-4);
+            assert!((magnification(&w, &setup, &BUILTIN).unwrap() - 1.149_400).abs() < 1e-4);
         }
 
         #[test]
@@ -550,6 +549,19 @@ mod tests {
             let image = px(1920, 1080);
             let crop = default_crop(image, area.width / area.height);
             assert!(low_resolution(&setup, &layout, &members, area, crop, image).is_empty());
+        }
+
+        #[test]
+        fn slightly_small_image_is_reported() {
+            let setup = Setup::from_displays(&[dell(2, DELL_L, 0.0, 0.0)]);
+            let layout = derive_layout(&setup, 0.0, &BTreeMap::new());
+            let members: BTreeSet<_> = [member(&setup, &DELL_L)].into();
+            let area = layout.displays[0].rect;
+            let image = px(1880, 1058);
+            let crop = default_crop(image, area.width / area.height);
+            let w = low_resolution(&setup, &layout, &members, area, crop, image);
+            assert_eq!(w.len(), 1, "{w:?}");
+            assert!((w[0].magnification - 1.021).abs() < 1e-3, "{w:?}");
         }
     }
 
