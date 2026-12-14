@@ -129,7 +129,8 @@ verzemi Rustu zaručený.
   návrhu: skutečné nastavení přinese editor.)*
 - `aktualni_sestava` a okno se dozví, zda je sestava známá (pole v pohledu pro okno).
 - **Zacyklení**: nastavení pozadí nevyvolává změnu konfigurace displejů, takže `refresh` se
-  sám nespustí. Hlídá to test (nastavení pozadí nepřidá událost do odpočtu) a ruční ověření.
+  sám nespustí. Ověřuje se ručně na sestavě (v logu po nastavení nepřibude další
+  `refresh`); unit testem to bez hardwaru ověřit nejde.
 - Při startu aplikace se pozadí známé sestavy nastaví hned (bez čekání na událost).
   *(Volba návrhu: po přihlášení s #13 tak sedí pozadí hned.)*
 
