@@ -1,7 +1,9 @@
-//! Aplikace v liště (Tauri): stav aktuální sestavy, ikona s menu a okno.
+//! Aplikace v liště (Tauri): stav aktuální sestavy, ikona s menu, okno a hlídání změn.
 
 pub mod current;
+pub mod settle;
 pub mod tray;
+pub mod watch;
 
 use std::sync::Mutex;
 
@@ -22,6 +24,7 @@ pub fn run() {
             let item = create_tray(app, &menu_label(&current))?;
             app.manage(CurrentSetup(Mutex::new(current)));
             app.manage(item);
+            watch::start(app.handle(), mtm);
             Ok(())
         })
         .on_window_event(|window, event| {

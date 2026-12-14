@@ -5,10 +5,6 @@ use tauri::tray::TrayIconBuilder;
 use tauri::{App, AppHandle, Manager, Wry, include_image};
 
 /// Položka menu s názvem sestavy; ve stavu Tauri, aby šla po změně sestavy přepsat.
-#[expect(
-    dead_code,
-    reason = "text přepisuje až sledování změn sestavy (#9); pak expect sám selže a půjde pryč"
-)]
 pub struct SetupMenuItem(pub MenuItem<Wry>);
 
 /// Vytvoří ikonu v liště; `label` je text první (neaktivní) položky s názvem sestavy.
