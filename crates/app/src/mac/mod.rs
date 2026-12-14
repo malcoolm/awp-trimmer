@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use awp_macos::MainThreadMarker;
 use tauri::{ActivationPolicy, Manager, WindowEvent};
 
-use current::{CurrentSetup, read_current};
+use current::{CurrentSetup, menu_label, read_current};
 use tray::create_tray;
 
 /// Spustí aplikaci: bez ikony v Docku, s ikonou v liště; zavření okna ho jen skryje.
@@ -18,8 +18,9 @@ pub fn run() {
         .setup(|app| {
             app.set_activation_policy(ActivationPolicy::Accessory);
             let mtm = MainThreadMarker::new().expect("setup běží v hlavním vlákně");
-            app.manage(CurrentSetup(Mutex::new(read_current(mtm))));
-            let item = create_tray(app)?;
+            let current = read_current(mtm);
+            let item = create_tray(app, &menu_label(&current))?;
+            app.manage(CurrentSetup(Mutex::new(current)));
             app.manage(item);
             Ok(())
         })
