@@ -3,6 +3,14 @@
 
 [graph]
 all-features = true
+# Graf jen pro cíle, na kterých projekt běží (Mac, CI na Linuxu a Windows, WASM frontend).
+targets = [
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "wasm32-unknown-unknown",
+]
 
 [advisories]
 # Zranitelnosti, unsound a yanked jsou chyba; unmaintained se hlásí jako chyba také.

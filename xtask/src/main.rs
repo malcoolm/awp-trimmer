@@ -36,31 +36,64 @@ fn main() -> Result<()> {
     }
 }
 
-/// Argumenty `cargo` pro kontroly v pořadí, v jakém běží; stejné jako job `checks` v CI
+/// Jeden krok kontrol: program, argumenty a podadresář kořene, kde se spustí (`""` = kořen).
+#[derive(Debug, PartialEq)]
+struct Step {
+    program: &'static str,
+    args: Vec<&'static str>,
+    dir: &'static str,
+}
+
+/// Kroky kontrol v pořadí, v jakém běží; stejné jako job `checks` v CI
 /// (včetně `--locked`: neaktuální Cargo.lock je chyba, ne tichá změna).
-fn check_steps() -> Vec<Vec<&'static str>> {
-    vec![
-        vec![
-            "clippy",
-            "--workspace",
-            "--all-targets",
-            "--locked",
-            "--",
-            "-D",
-            "warnings",
-        ],
-        vec!["deny", "check"],
-        vec!["test", "--workspace", "--locked"],
-    ]
+fn check_steps(macos: bool) -> Vec<Step> {
+    let cargo = |args: &[&'static str]| Step {
+        program: "cargo",
+        args: args.to_vec(),
+        dir: "",
+    };
+    let clippy = cargo(&[
+        "clippy",
+        "--workspace",
+        "--all-targets",
+        "--locked",
+        "--",
+        "-D",
+        "warnings",
+    ]);
+    let deny = cargo(&["deny", "check"]);
+    let test = cargo(&["test", "--workspace", "--locked"]);
+    if !macos {
+        return vec![clippy, deny, test];
+    }
+    // Aplikace (Tauri) vkládá `crates/ui/dist`, takže ho na Macu sestavíme před clippy;
+    // zároveň se tím ověří, že UI jde přeložit pro WASM.
+    let trunk = Step {
+        program: "trunk",
+        args: vec!["build"],
+        dir: "crates/ui",
+    };
+    let clippy_wasm = cargo(&[
+        "clippy",
+        "-p",
+        "awp-ui",
+        "--target",
+        "wasm32-unknown-unknown",
+        "--locked",
+        "--",
+        "-D",
+        "warnings",
+    ]);
+    vec![trunk, clippy, clippy_wasm, deny, test]
 }
 
 fn check() -> Result<()> {
-    for args in check_steps() {
-        let cmd = format!("cargo {}", args.join(" "));
+    for step in check_steps(cfg!(target_os = "macos")) {
+        let cmd = format!("{} {}", step.program, step.args.join(" "));
         println!("▶ {cmd}");
-        let status = Command::new("cargo")
-            .args(&args)
-            .current_dir(root())
+        let status = Command::new(step.program)
+            .args(&step.args)
+            .current_dir(root().join(step.dir))
             .status()
             .with_context(|| format!("spuštění {cmd}"))?;
         if !status.success() {
@@ -82,23 +115,58 @@ fn root() -> PathBuf {
 mod tests {
     use super::*;
 
+    fn cargo(args: &[&'static str]) -> Step {
+        Step {
+            program: "cargo",
+            args: args.to_vec(),
+            dir: "",
+        }
+    }
+
+    fn spolecne_kroky() -> (Step, Step, Step) {
+        (
+            cargo(&[
+                "clippy",
+                "--workspace",
+                "--all-targets",
+                "--locked",
+                "--",
+                "-D",
+                "warnings",
+            ]),
+            cargo(&["deny", "check"]),
+            cargo(&["test", "--workspace", "--locked"]),
+        )
+    }
+
     #[test]
-    fn check_runs_clippy_deny_and_tests() {
+    fn check_steps_other_os() {
+        let (clippy, deny, test) = spolecne_kroky();
+        assert_eq!(check_steps(false), vec![clippy, deny, test]);
+    }
+
+    #[test]
+    fn check_steps_macos() {
+        let (clippy, deny, test) = spolecne_kroky();
+        let trunk = Step {
+            program: "trunk",
+            args: vec!["build"],
+            dir: "crates/ui",
+        };
+        let clippy_wasm = cargo(&[
+            "clippy",
+            "-p",
+            "awp-ui",
+            "--target",
+            "wasm32-unknown-unknown",
+            "--locked",
+            "--",
+            "-D",
+            "warnings",
+        ]);
         assert_eq!(
-            check_steps(),
-            vec![
-                vec![
-                    "clippy",
-                    "--workspace",
-                    "--all-targets",
-                    "--locked",
-                    "--",
-                    "-D",
-                    "warnings"
-                ],
-                vec!["deny", "check"],
-                vec!["test", "--workspace", "--locked"],
-            ]
+            check_steps(true),
+            vec![trunk, clippy, clippy_wasm, deny, test]
         );
     }
 }
