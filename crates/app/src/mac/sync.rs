@@ -20,6 +20,14 @@ pub enum Applied {
     Failed(String),
 }
 
+impl Applied {
+    /// Zda je sestava známá: má uložené řezy (i když je nejde nastavit). Nečitelný stav
+    /// znamená neznámou sestavu (spec).
+    pub fn known(&self) -> bool {
+        matches!(self, Applied::Set | Applied::Failed(_))
+    }
+}
+
 /// Nastaví uložené řezy sestavě přes `set`. Řezy se hledají vše, nebo nic; chyba `set`
 /// u jednoho displeje ostatní nezastaví. Chyby vypíše na stderr.
 pub fn apply_with(
@@ -88,8 +96,7 @@ pub fn sync(mtm: MainThreadMarker, store: Option<&Store>) -> Result<SetupView, S
         Applied::Unknown => eprintln!("sestava {} je nová, pozadí se nemění", view.name),
         Applied::Unreadable(_) | Applied::Failed(_) => {}
     }
-    // Nečitelný stav: sestava se bere jako neznámá (spec).
-    view.known = matches!(applied, Applied::Set | Applied::Failed(_));
+    view.known = applied.known();
     Ok(view)
 }
 
@@ -175,10 +182,24 @@ mod tests {
             Ok(())
         });
         assert_eq!(applied, Applied::Set);
-        let ids: Vec<u32> = calls.iter().map(|(id, _)| *id).collect();
-        let expected: Vec<u32> = setup.displays.iter().map(|d| d.display.system_id).collect();
-        assert_eq!(ids, expected);
-        assert!(calls.iter().all(|(_, p)| p.is_file()));
+        let expected: Vec<(u32, PathBuf)> = setup
+            .displays
+            .iter()
+            .enumerate()
+            .map(|(i, sd)| {
+                let file = Store::slice_file(&setup.id(), 1, i);
+                (sd.display.system_id, store.absolute(&file))
+            })
+            .collect();
+        assert_eq!(calls, expected);
+    }
+
+    #[test]
+    fn applied_known_rule() {
+        assert!(Applied::Set.known());
+        assert!(Applied::Failed("x".to_string()).known());
+        assert!(!Applied::Unknown.known());
+        assert!(!Applied::Unreadable("x".to_string()).known());
     }
 
     #[test]
@@ -195,7 +216,7 @@ mod tests {
     }
 
     #[test]
-    fn sync_with_corrupt_state_keeps_wallpaper() {
+    fn apply_with_corrupt_state_keeps_wallpaper() {
         let dir = tempfile::tempdir().unwrap();
         let state_file = dir.path().join("state.json");
         std::fs::write(&state_file, "{").unwrap();
