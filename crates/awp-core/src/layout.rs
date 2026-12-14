@@ -7,17 +7,21 @@
 //! poloha. Velikosti jsou ve skutečných mm, takže obrázek navazuje i mezi displeji
 //! s různou hustotou pixelů.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::adjacency::{Side, edges};
+use crate::adjacency::{Adjacency, Side, adjacencies, edges};
 use crate::display::PointRect;
 use crate::setup::{Setup, SetupMember};
 use crate::size::display_size_mm;
 
 /// Tolerance přichycení hran a středů v bodech.
 const SNAP_TOLERANCE_PT: f64 = 2.0;
+/// Největší smysluplná mezera mezi displeji; větší (i neplatná) se bere jako 0.
+const MAX_GAP_MM: f64 = 1000.0;
+/// Tolerance porovnání velikostí s uloženým rozložením.
+const SIZE_TOLERANCE_MM: f64 = 0.01;
 
 /// Obdélník v mm, x doprava, y dolů.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -40,14 +44,78 @@ pub struct PhysicalLayout {
     pub displays: Vec<LayoutDisplay>,
 }
 
-/// Odvodí fyzické rozložení sestavy. `gap_mm` je mezera mezi sousedy (rámečky); záporná
-/// nebo neplatná se bere jako 0. `diagonals`: úhlopříčky zadané uživatelem podle člena.
+/// Uložené rozložení sestavy se sousedstvím, ze kterého vzniklo.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StoredLayout {
+    pub adjacency: BTreeSet<Adjacency>,
+    pub layout: PhysicalLayout,
+}
+
+/// Jak vzniklo rozložení vrácené z `layout_for`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LayoutOutcome {
+    /// Uložené rozložení platí dál (např. změna rozlišení bez změny sousedství).
+    Reused,
+    /// Nově odvozené: nebylo uložené, změnili se členové nebo velikosti.
+    Derived,
+    /// Nově odvozené, protože se změnilo sousedství; aplikace upozorní
+    /// „Rozložení se změnilo – zkontrolovat“ (spec 7.3).
+    AdjacencyChanged,
+}
+
+/// Rozložení pro sestavu: uložené, když se nezměnilo sousedství, členové ani velikosti
+/// displejů; jinak nově odvozené.
+pub fn layout_for(
+    setup: &Setup,
+    stored: Option<&StoredLayout>,
+    gap_mm: f64,
+    diagonals: &BTreeMap<SetupMember, f64>,
+) -> (StoredLayout, LayoutOutcome) {
+    let adjacency = adjacencies(setup);
+    let outcome = match stored {
+        None => LayoutOutcome::Derived,
+        Some(st) if !same_members(setup, &st.layout) => LayoutOutcome::Derived,
+        Some(st) if st.adjacency != adjacency => LayoutOutcome::AdjacencyChanged,
+        Some(st) if !same_sizes(setup, &st.layout, diagonals) => LayoutOutcome::Derived,
+        Some(st) => return (st.clone(), LayoutOutcome::Reused),
+    };
+    let fresh = StoredLayout {
+        adjacency,
+        layout: derive_layout(setup, gap_mm, diagonals),
+    };
+    (fresh, outcome)
+}
+
+fn same_members(setup: &Setup, layout: &PhysicalLayout) -> bool {
+    setup.displays.len() == layout.displays.len()
+        && setup
+            .displays
+            .iter()
+            .zip(&layout.displays)
+            .all(|(d, l)| d.member == l.member)
+}
+
+/// Velikosti displejů v mm odpovídají uloženému rozložení (tolerance 0,01 mm).
+fn same_sizes(
+    setup: &Setup,
+    layout: &PhysicalLayout,
+    diagonals: &BTreeMap<SetupMember, f64>,
+) -> bool {
+    setup.displays.iter().zip(&layout.displays).all(|(d, l)| {
+        let mm = display_size_mm(&d.display, diagonals.get(&d.member).copied());
+        (mm.width - l.rect.width).abs() < SIZE_TOLERANCE_MM
+            && (mm.height - l.rect.height).abs() < SIZE_TOLERANCE_MM
+    })
+}
+
+/// Odvodí fyzické rozložení sestavy. `gap_mm` je mezera mezi sousedy (rámečky); záporná,
+/// neplatná nebo větší než 1 m se bere jako 0. `diagonals`: úhlopříčky zadané uživatelem podle člena.
 pub fn derive_layout(
     setup: &Setup,
     gap_mm: f64,
     diagonals: &BTreeMap<SetupMember, f64>,
 ) -> PhysicalLayout {
-    let gap = if gap_mm.is_finite() && gap_mm > 0.0 {
+    let gap = if gap_mm.is_finite() && gap_mm > 0.0 && gap_mm <= MAX_GAP_MM {
         gap_mm
     } else {
         0.0
@@ -93,43 +161,38 @@ pub fn derive_layout(
         .collect();
 
     loop {
-        let next = directed
+        // Přikládat po sousedech, dokud nějaký neumístěný displej sousedí s umístěným.
+        while let Some(child) = directed
             .iter()
             .filter(|(p, c, _, _)| rects[*p].is_some() && rects[*c].is_none())
             .max_by(|x, y| x.3.total_cmp(&y.3).then(y.1.cmp(&x.1)).then(y.0.cmp(&x.0)))
-            .copied();
-        let Some((parent, child, side, _)) = next else {
-            break;
-        };
-        let Some(p_mm) = rects[parent] else {
-            break;
-        };
-        rects[child] = Some(attach(
-            p_mm,
-            &setup.displays[parent].display.frame,
-            &setup.displays[child].display.frame,
-            sizes[child],
-            side,
-            gap,
-        ));
-    }
-
-    // Displeje, které s ostatními nesousedí: postupně vpravo od dosavadního obrysu.
-    for i in 0..n {
-        if rects[i].is_none() {
-            let right = rects
+            .map(|e| e.1)
+        {
+            let contacts: Vec<Contact> = directed
                 .iter()
-                .flatten()
-                .map(|r| r.x + r.width)
-                .fold(f64::MIN, f64::max);
-            let top = rects.iter().flatten().map(|r| r.y).fold(f64::MAX, f64::min);
-            rects[i] = Some(RectMm {
-                x: right + gap,
-                y: top,
-                width: sizes[i].0,
-                height: sizes[i].1,
-            });
+                .filter(|(_, c, _, _)| *c == child)
+                .filter_map(|&(p, _, side, shared)| {
+                    rects[p].map(|mm| Contact {
+                        mm,
+                        pt: setup.displays[p].display.frame,
+                        side,
+                        shared,
+                    })
+                })
+                .collect();
+            rects[child] = Some(place(
+                &contacts,
+                &setup.displays[child].display.frame,
+                sizes[child],
+                gap,
+            ));
         }
+        // Displej, který s umístěnými nesousedí: k nejbližšímu umístěnému podle polohy
+        // v bodech (vedle, nad, pod nebo do rohu), pak se po sousedech pokračuje dál.
+        let Some(i) = (0..n).find(|&i| rects[i].is_none()) else {
+            break;
+        };
+        rects[i] = Some(place_detached(setup, &rects, i, sizes[i], gap));
     }
 
     let placed: Vec<RectMm> = rects.into_iter().flatten().collect();
@@ -152,56 +215,169 @@ pub fn derive_layout(
     }
 }
 
-/// Přiloží dítě (velikost `size` v mm) ke straně `side` rodiče umístěného v `p_mm`.
-fn attach(
-    p_mm: RectMm,
-    p_pt: &PointRect,
-    c_pt: &PointRect,
-    size: (f64, f64),
+/// Umístěný soused dítěte: jeho obdélník v mm a v bodech, strana souseda, na které dítě
+/// leží, a délka společné hrany v bodech.
+struct Contact {
+    mm: RectMm,
+    pt: PointRect,
     side: Side,
+    shared: f64,
+}
+
+/// Umístí dítě podle umístěných sousedů. Každou osu určí nejdelší pevný dotyk na ní
+/// (soused vlevo/vpravo určí x, nad/pod y); osu bez pevného dotyku určí zarovnání podél
+/// hrany souseda s nejdelší hranou. Tak se dva displeje vedle sebe pod velkým displejem
+/// dotknou i v mm, místo aby se překryly nebo rozjely.
+fn place(contacts: &[Contact], c_pt: &PointRect, size: (f64, f64), gap: f64) -> RectMm {
+    let (w, h) = size;
+    let best = |sides: [Side; 2]| {
+        contacts
+            .iter()
+            .filter(|c| sides.contains(&c.side))
+            .max_by(|a, b| a.shared.total_cmp(&b.shared))
+    };
+    let horizontal = best([Side::Left, Side::Right]);
+    let vertical = best([Side::Top, Side::Bottom]);
+    let x = match (horizontal, vertical) {
+        (Some(c), _) if c.side == Side::Right => c.mm.x + c.mm.width + gap,
+        (Some(c), _) => c.mm.x - gap - w,
+        (None, Some(c)) => along(
+            (c.mm.x, c.mm.width),
+            (c.pt.x, c.pt.width),
+            (c_pt.x, c_pt.width),
+            w,
+        ),
+        (None, None) => 0.0,
+    };
+    let y = match (vertical, horizontal) {
+        (Some(c), _) if c.side == Side::Bottom => c.mm.y + c.mm.height + gap,
+        (Some(c), _) => c.mm.y - gap - h,
+        (None, Some(c)) => along(
+            (c.mm.y, c.mm.height),
+            (c.pt.y, c.pt.height),
+            (c_pt.y, c_pt.height),
+            h,
+        ),
+        (None, None) => 0.0,
+    };
+    RectMm {
+        x,
+        y,
+        width: w,
+        height: h,
+    }
+}
+
+/// Umístí displej, který s umístěnými nesousedí, k nejbližšímu z nich podle středů v bodech:
+/// na každé ose vedle něj, když tak leží i v bodech, jinak podle zarovnání. Když by
+/// se překrýval (nebo má neplatný rámec), dá se vpravo od všech umístěných.
+fn place_detached(
+    setup: &Setup,
+    rects: &[Option<RectMm>],
+    i: usize,
+    size: (f64, f64),
     gap: f64,
 ) -> RectMm {
     let (w, h) = size;
-    match side {
-        Side::Left | Side::Right => {
-            let x = if side == Side::Right {
-                p_mm.x + p_mm.width + gap
-            } else {
-                p_mm.x - gap - w
-            };
-            let y = along(
-                (p_mm.y, p_mm.height),
-                (p_pt.y, p_pt.height),
-                (c_pt.y, c_pt.height),
-                h,
-            );
-            RectMm {
-                x,
-                y,
-                width: w,
-                height: h,
-            }
+    let c_pt = setup.displays[i].display.frame;
+    let placed: Vec<(RectMm, PointRect)> = rects
+        .iter()
+        .zip(&setup.displays)
+        .filter_map(|(r, d)| r.map(|mm| (mm, d.display.frame)))
+        .collect();
+    let finite = [c_pt.x, c_pt.y, c_pt.width, c_pt.height]
+        .iter()
+        .all(|v| v.is_finite());
+    let center = |r: &PointRect| (r.x + r.width / 2.0, r.y + r.height / 2.0);
+    let nearest = placed.iter().min_by(|a, b| {
+        let dist = |r: &PointRect| {
+            let (cx, cy) = center(r);
+            let (ox, oy) = center(&c_pt);
+            (cx - ox).hypot(cy - oy)
+        };
+        dist(&a.1).total_cmp(&dist(&b.1))
+    });
+    let beside = |c0: f64, c_len: f64, q0: f64, q_len: f64, q_mm: (f64, f64), len_mm: f64| {
+        if c0 >= q0 + q_len - SNAP_TOLERANCE_PT {
+            Some(q_mm.0 + q_mm.1 + gap)
+        } else if c0 + c_len <= q0 + SNAP_TOLERANCE_PT {
+            Some(q_mm.0 - gap - len_mm)
+        } else {
+            None
         }
-        Side::Top | Side::Bottom => {
-            let y = if side == Side::Bottom {
-                p_mm.y + p_mm.height + gap
-            } else {
-                p_mm.y - gap - h
-            };
-            let x = along(
-                (p_mm.x, p_mm.width),
-                (p_pt.x, p_pt.width),
-                (c_pt.x, c_pt.width),
-                w,
-            );
+    };
+    let candidate = nearest.filter(|_| finite).and_then(|(q_mm, q_pt)| {
+        let bx = beside(
+            c_pt.x,
+            c_pt.width,
+            q_pt.x,
+            q_pt.width,
+            (q_mm.x, q_mm.width),
+            w,
+        );
+        let by = beside(
+            c_pt.y,
+            c_pt.height,
+            q_pt.y,
+            q_pt.height,
+            (q_mm.y, q_mm.height),
+            h,
+        );
+        if bx.is_none() && by.is_none() {
+            return None;
+        }
+        Some(RectMm {
+            x: bx.unwrap_or_else(|| {
+                along(
+                    (q_mm.x, q_mm.width),
+                    (q_pt.x, q_pt.width),
+                    (c_pt.x, c_pt.width),
+                    w,
+                )
+            }),
+            y: by.unwrap_or_else(|| {
+                along(
+                    (q_mm.y, q_mm.height),
+                    (q_pt.y, q_pt.height),
+                    (c_pt.y, c_pt.height),
+                    h,
+                )
+            }),
+            width: w,
+            height: h,
+        })
+    });
+    match candidate {
+        Some(r)
+            if r.x.is_finite()
+                && r.y.is_finite()
+                && !placed.iter().any(|(q, _)| overlap(*q, r)) =>
+        {
+            r
+        }
+        _ => {
+            let right = placed
+                .iter()
+                .map(|(r, _)| r.x + r.width)
+                .fold(f64::MIN, f64::max);
+            let top = placed.iter().map(|(r, _)| r.y).fold(f64::MAX, f64::min);
             RectMm {
-                x,
-                y,
+                x: right + gap,
+                y: top,
                 width: w,
                 height: h,
             }
         }
     }
+}
+
+/// Překryv dvou obdélníků (dotyk hranou se nepočítá).
+fn overlap(a: RectMm, b: RectMm) -> bool {
+    const EPS: f64 = 1e-6;
+    a.x + EPS < b.x + b.width
+        && b.x + EPS < a.x + a.width
+        && a.y + EPS < b.y + b.height
+        && b.y + EPS < a.y + a.height
 }
 
 /// Začátek dítěte v mm na ose podél hrany. Vstupy jsou (začátek, délka) rodiče v mm,
@@ -300,6 +476,149 @@ mod tests {
         );
     }
 
+    fn big(frame: (f64, f64, f64, f64), mm: (f64, f64)) -> Display {
+        let id = crate::display::DisplayIdentity {
+            vendor: 9,
+            model: 9,
+            serial: 9,
+        };
+        display(9, id, frame, (3840, 2160), mm)
+    }
+
+    fn assert_siblings_touch(l: &PhysicalLayout, s: &Setup, left: u32, right: u32, top: RectMm) {
+        let (a, b) = (rect_of(l, s, left), rect_of(l, s, right));
+        assert!(no_overlaps(l), "překryv: {a:?} {b:?}");
+        assert!(
+            close(b.x, a.x + a.width),
+            "sousedé se nedotýkají: {a:?} {b:?}"
+        );
+        assert!(close(a.y, top.y + top.height) && close(b.y, top.y + top.height));
+    }
+
+    #[test]
+    fn big_27in_over_two_fhd_keeps_siblings_touching() {
+        let (s, l) = layout(
+            &[
+                big((0.0, -1440.0, 2560.0, 1440.0), (597.0, 336.0)),
+                dell(2, DELL_L, -640.0, 0.0),
+                dell(3, DELL_R, 1280.0, 0.0),
+            ],
+            0.0,
+        );
+        assert_siblings_touch(&l, &s, 2, 3, rect_of(&l, &s, 9));
+    }
+
+    #[test]
+    fn big_32in_at_1x_over_two_fhd_keeps_siblings_touching() {
+        let (s, l) = layout(
+            &[
+                big((0.0, -2160.0, 3840.0, 2160.0), (708.0, 398.0)),
+                dell(2, DELL_L, 0.0, 0.0),
+                dell(3, DELL_R, 1920.0, 0.0),
+            ],
+            0.0,
+        );
+        assert_siblings_touch(&l, &s, 2, 3, rect_of(&l, &s, 9));
+    }
+
+    #[test]
+    fn big_over_notebook_and_fhd_keeps_siblings_touching() {
+        let (s, l) = layout(
+            &[
+                big((0.0, -1440.0, 2560.0, 1440.0), (597.0, 336.0)),
+                notebook((-200.0, 0.0, 1512.0, 982.0)),
+                dell(3, DELL_R, 1312.0, 0.0),
+            ],
+            0.0,
+        );
+        assert_siblings_touch(&l, &s, 1, 3, rect_of(&l, &s, 9));
+    }
+
+    #[test]
+    fn disconnected_group_keeps_its_structure() {
+        let far = crate::display::DisplayIdentity {
+            vendor: 7,
+            model: 7,
+            serial: 7,
+        };
+        let (s, l) = layout(
+            &[
+                dell(2, DELL_L, 0.0, 0.0),
+                dell(3, DELL_R, 1920.0, 0.0),
+                display(
+                    4,
+                    far,
+                    (10000.0, 5000.0, 1920.0, 1080.0),
+                    (1920, 1080),
+                    (509.9, 286.8),
+                ),
+                notebook((10204.0, 6080.0, 1512.0, 982.0)),
+            ],
+            0.0,
+        );
+        let (d, nb) = (rect_of(&l, &s, 4), rect_of(&l, &s, 1));
+        assert!(
+            close(nb.y, d.y + d.height),
+            "notebook není pod svým monitorem: {d:?} {nb:?}"
+        );
+        assert!(
+            close(nb.x + nb.width / 2.0, d.x + d.width / 2.0),
+            "{d:?} {nb:?}"
+        );
+        assert!(no_overlaps(&l));
+    }
+
+    #[test]
+    fn corner_touching_display_keeps_its_direction() {
+        let (s, l) = layout(
+            &[
+                dell(2, DELL_L, 0.0, 0.0),
+                notebook((1920.0, 1080.0, 1512.0, 982.0)),
+            ],
+            0.0,
+        );
+        let (d, nb) = (rect_of(&l, &s, 2), rect_of(&l, &s, 1));
+        assert!(
+            close(nb.x, d.x + d.width) && close(nb.y, d.y + d.height),
+            "{d:?} {nb:?}"
+        );
+    }
+
+    #[test]
+    fn resolution_change_reuses_stored_layout() {
+        let none = BTreeMap::new();
+        let (stored, outcome) = layout_for(&verified_setup(), None, 0.0, &none);
+        assert_eq!(outcome, LayoutOutcome::Derived);
+        let mut displays = verified_displays();
+        displays[0] = notebook((0.0, 0.0, 1800.0, 1169.0));
+        let changed = Setup::from_displays(&displays);
+        let (again, outcome) = layout_for(&changed, Some(&stored), 0.0, &none);
+        assert_eq!(outcome, LayoutOutcome::Reused);
+        assert_eq!(again, stored);
+    }
+
+    #[test]
+    fn moved_display_relayouts_with_notice() {
+        let none = BTreeMap::new();
+        let (stored, _) = layout_for(&verified_setup(), None, 0.0, &none);
+        let mut displays = verified_displays();
+        displays[0] = notebook((2760.0, 0.0, 1512.0, 982.0));
+        let (again, outcome) =
+            layout_for(&Setup::from_displays(&displays), Some(&stored), 0.0, &none);
+        assert_eq!(outcome, LayoutOutcome::AdjacencyChanged);
+        assert_ne!(again.layout, stored.layout);
+    }
+
+    #[test]
+    fn changed_diagonal_relayouts_without_notice() {
+        let setup = verified_setup();
+        let (stored, _) = layout_for(&setup, None, 0.0, &BTreeMap::new());
+        let diagonals: BTreeMap<_, _> = [(member(&setup, &DELL_L), 27.0)].into_iter().collect();
+        let (again, outcome) = layout_for(&setup, Some(&stored), 0.0, &diagonals);
+        assert_eq!(outcome, LayoutOutcome::Derived);
+        assert_ne!(again.layout, stored.layout);
+    }
+
     #[test]
     fn gap_separates_neighbours() {
         let (s, l) = layout(
@@ -389,8 +708,10 @@ mod tests {
         let (_, zero) = layout(&verified_displays(), 0.0);
         let (_, negative) = layout(&verified_displays(), -5.0);
         let (_, nan) = layout(&verified_displays(), f64::NAN);
+        let (_, huge) = layout(&verified_displays(), 1e308);
         assert_eq!(negative, zero);
         assert_eq!(nan, zero);
+        assert_eq!(huge, zero);
     }
 
     #[test]

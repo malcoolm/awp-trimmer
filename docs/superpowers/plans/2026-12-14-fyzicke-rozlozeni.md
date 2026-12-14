@@ -23,8 +23,9 @@ https://github.com/malcoolm/awp-trimmer/issues/4
 - Komentáře, dokumentace a CLI česky; commity anglicky, conventional commits, `(#4)`,
   poslední commit story `(closes #4)`; práce na `main`.
 - Souřadnice v mm mají stejnou orientaci jako macOS: x doprava, y dolů.
-- Varianta A: skládání po sousedech od hlavního displeje (ten s `frame` v počátku 0,0);
-  každý displej se přiloží k umístěnému sousedovi s nejdelší společnou hranou.
+- Varianta A: skládání po sousedech od největšího displeje (upřesněno při implementaci,
+  původně od hlavního); každý displej se přiloží k umístěnému sousedovi s nejdelší
+  společnou hranou.
 - Zarovnání podél hrany: přichytit levou/horní hranu, pravou/dolní hranu nebo střed, když se
   v bodech shodují (tolerance 2 body); jinak poměrná poloha středu vůči hraně rodiče.
 - Jedna mezera v mm pro všechny sousední dvojice, výchozí 0.
@@ -204,6 +205,15 @@ pub fn derive_layout(
     diagonals: &BTreeMap<SetupMember, f64>,
 ) -> PhysicalLayout;
 ```
+
+> Po závěrečné kontrole upraveno (platí kód v `crates/awp-core/src/layout.rs`): každou osu
+> dítěte určí nejdelší pevný dotyk na ní (soused vlevo/vpravo určí x, nad/pod y), zarovnání
+> podél hrany jen pro osu bez pevného dotyku; jinak by se dva displeje vedle sebe pod velkým
+> monitorem v mm překryly. Displej bez souseda se položí k nejbližšímu umístěnému (vedle,
+> nad, pod nebo do rohu) a skládání pokračuje. Přibylo `layout_for` + `StoredLayout` +
+> `LayoutOutcome`: uložené rozložení platí dál, dokud se nezmění sousedství, členové ani
+> velikosti (kritérium „změna rozlišení rozložení nemění“). Úhlopříčka mimo 7–100" se
+> ignoruje, mezera nad 1 m se bere jako 0.
 
 Algoritmus:
 

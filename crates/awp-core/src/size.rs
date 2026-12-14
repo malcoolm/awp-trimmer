@@ -15,13 +15,13 @@ const MAX_DIAGONAL_IN: f64 = 100.0;
 const MAX_ASPECT_DEVIATION: f64 = 0.1;
 
 /// Fyzická velikost displeje v mm v zobrazené orientaci. `diagonal_in` (úhlopříčka
-/// zadaná uživatelem) má přednost; jinak hlášená velikost, když dává smysl; jinak odhad.
+/// zadaná uživatelem, platí jen v rozsahu 7–100") má přednost; jinak hlášená velikost, když dává smysl; jinak odhad.
 pub fn display_size_mm(display: &Display, diagonal_in: Option<f64>) -> SizeMm {
     let px_w = f64::from(display.pixel_size.width);
     let px_h = f64::from(display.pixel_size.height);
     let px_diagonal = px_w.hypot(px_h);
 
-    if let Some(diagonal) = diagonal_in.filter(|d| d.is_finite() && *d > 0.0)
+    if let Some(diagonal) = diagonal_in.filter(|d| (MIN_DIAGONAL_IN..=MAX_DIAGONAL_IN).contains(d))
         && px_diagonal > 0.0
     {
         let mm = diagonal * MM_PER_INCH / px_diagonal;
@@ -143,6 +143,13 @@ mod tests {
     fn diagonal_override_wins() {
         let d = ext(1920, 1080, Some((530.0, 301.0)), false);
         assert_mm(display_size_mm(&d, Some(24.0)), 531.312, 298.863);
+    }
+
+    #[test]
+    fn diagonal_override_out_of_range_is_ignored() {
+        let d = ext(1920, 1080, Some((530.087, 301.451)), false);
+        assert_mm(display_size_mm(&d, Some(1e308)), 530.087, 301.451);
+        assert_mm(display_size_mm(&d, Some(3.0)), 530.087, 301.451);
     }
 
     #[test]
