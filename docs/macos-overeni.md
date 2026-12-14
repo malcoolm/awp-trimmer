@@ -27,6 +27,23 @@ Nástroj: `cargo run -p awp-macos --example awp-probe -- <příkaz>` (dál jen `
 | 9 | Odpojit a znovu připojit monitor | Vrátí macOS výchozí pozadí? | Datový kabel pravého Dellu odpojen na 30 s. Odpojení: 3× `DisplaysChanged` během 1 ms, `list` hned jen notebook a levý Dell. Připojení: `SpaceChanged` a za 7 ms 3× `DisplaysChanged`, `list` hned zase tři displeje se stejnou identitou a `system_id` 3. Obě plochy Dellu zůstaly (Plocha 4 oranžová, Plocha 5 červená), `current` hlásil oranžovou. | Bez dopadu: macOS si pozadí i plochy monitoru pamatuje. Nastavení po ustálení (spec 7.6) zůstává pojistkou. |
 | 10 | `set` souboru, přepsat jeho obsah jiným obrázkem, `set` znovu | Zobrazí macOS nový obsah? (spec 7.5 předpokládá, že ne) | Po přepsání obsahu a novém `set` se stejnou cestou zůstal **starý** obrázek. | Potvrzuje spec 7.5: každé nastavení musí mít nový název souboru. |
 
+## Doplňkové ověření
+
+Body, které vyplynuly z ověření výše (story #2). Stejná sestava; před zkouškami uložit
+`current`. Testovací obrázky: jednobarevná PNG v přesném `pixel_size` displeje, každé
+nastavení s novým názvem souboru.
+
+| # | Postup | Očekávání | Skutečnost | Dopad na návrh |
+|---|---|---|---|---|
+| 11 | Při běžícím `watch` přepínat plochy a po každém `SpaceChanged` nastavit znovu všechny tři displeje (skript, měří čas `set` po displejích) | Jak dlouho trvá nastavení všech displejů; je vidět bliknutí, když plocha už má správné pozadí? | | Spec 7.5: opakované nastavení všem displejům po přepnutí plochy |
+| 12 | Nastavit na Plochu 4 soubor A, přepnout na Plochu 5 (jiné pozadí) a nastavit tam **stejný** soubor A (stejná cesta, nezměněný obsah) | Plocha 5 převezme A | | Spec 7.5: po přepnutí plochy se nastavují už použité hotové řezy |
+| 13 | Notebook přepnout na škálované rozlišení („Více místa“ v Nastavení → Monitory), `list`, pak `set` obrázku přesně v hlášeném `pixel_size` | `pixel_size` odpovídá skutečným pixelům, obrázek vyplní obrazovku bez okrajů a ostře | | Spec 7.2/7.4: řez v `pixel_size` |
+| 14 | Nastavit soubor na Plochu 4, přepnout na Plochu 5, soubor smazat, vrátit se na Plochu 4 (i po zavření a otevření notebooku) | Co macOS ukáže místo smazaného obrázku? | | Spec 7.5: ponechání jedné předchozí generace |
+| 15 | Jeden Dell otočit na výšku, `set` obrázku 1080×1920 | Obrázek vyplní obrazovku, není otočený ani oříznutý | | |
+| 16 | Opakovat bod 7 (zavřít a otevřít notebook) několikrát s pozadím nastaveným jen na jednu plochu | Ztratí se pozadí někdy? (v bodě 7 jednou ano) | | Spec 7.6 |
+| 17 | Vypnout „Monitory mají samostatné plochy“ (Nastavení → Plocha a Dock, vyžaduje odhlášení), `set` na každý displej, přepnout plochu | Chová se `set` a `SpaceChanged` stejně jako se samostatnými plochami? | | |
+| 18 | S připojenými monitory při běžícím `watch` uspat a probudit Mac | Události jako v bodě 8, pozadí na všech displejích zůstane | | |
+
 ## Shrnutí dopadů
 
 - **Identita a rozměry** (body 1–3): monitory rozlišovat podle `identity`, ne podle `frame`
