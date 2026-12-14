@@ -9,15 +9,19 @@ use serde::{Deserialize, Serialize};
 
 use crate::display::{Display, DisplayIdentity, Rotation};
 
+/// Identita jednoho displeje včetně jeho otočení (otočený monitor je jiná sestava).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct MemberIdentity {
+    pub identity: DisplayIdentity,
+    pub rotation: Rotation,
+}
+
 /// Člen sestavy: jeden displej, nebo zrcadlená skupina brána jako jeden displej.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct SetupMember {
-    /// Identity všech displejů skupiny, seřazené (jeden displej = jedna položka).
-    pub identities: Vec<DisplayIdentity>,
-    /// Otočení displeje, který nic nezrcadlí.
-    pub rotation: Rotation,
-    /// Pořadí mezi členy se shodnými `identities` a `rotation` podle polohy
-    /// (zleva doprava, pak shora dolů), jinak 0.
+    /// Identity a otočení všech displejů skupiny, seřazené (jeden displej = jedna položka).
+    pub identities: Vec<MemberIdentity>,
+    /// Pořadí mezi členy se shodnými `identities` podle polohy, jinak 0.
     pub ordinal: u32,
 }
 
@@ -40,28 +44,31 @@ pub struct Setup {
 }
 
 impl Setup {
-    /// Sestaví sestavu z výpisu displejů. Zrcadlený displej, jehož cíl ve výpisu chybí, se
-    /// bere jako samostatný, aby ze sestavy nezmizel.
+    /// Sestaví sestavu z výpisu displejů. Každý displej skončí v právě jednom členovi:
+    /// zrcadlený displej, jehož cíl ve výpisu chybí, je samostatný; řetěz zrcadlení patří
+    /// displeji na jeho konci; cyklus (např. zachycený uprostřed přepínání směru) patří
+    /// displeji s nejmenší identitou v cyklu.
     pub fn from_displays(displays: &[Display]) -> Setup {
-        let is_listed = |id: u32| displays.iter().any(|d| d.system_id == id);
-        let primary_of = |d: &Display| d.mirror_of.filter(|&target| is_listed(target));
+        let roots: Vec<u32> = displays.iter().map(|d| mirror_root(displays, d)).collect();
 
         let mut members: Vec<SetupDisplay> = displays
             .iter()
-            .filter(|d| primary_of(d).is_none())
-            .map(|primary| {
-                let mut identities: Vec<DisplayIdentity> = displays
+            .zip(&roots)
+            .filter(|(d, root)| d.system_id == **root)
+            .map(|(primary, _)| {
+                let mut identities: Vec<MemberIdentity> = displays
                     .iter()
-                    .filter(|d| {
-                        d.system_id == primary.system_id || primary_of(d) == Some(primary.system_id)
+                    .zip(&roots)
+                    .filter(|(_, root)| **root == primary.system_id)
+                    .map(|(d, _)| MemberIdentity {
+                        identity: d.identity.clone(),
+                        rotation: d.rotation,
                     })
-                    .map(|d| d.identity.clone())
                     .collect();
                 identities.sort();
                 SetupDisplay {
                     member: SetupMember {
                         identities,
-                        rotation: primary.rotation,
                         ordinal: 0,
                     },
                     display: primary.clone(),
@@ -69,27 +76,64 @@ impl Setup {
             })
             .collect();
 
-        // Stejné monitory očíslovat podle polohy; relativní pořadí posun počátku nemění.
-        members.sort_by(|a, b| {
-            (&a.member.identities, a.member.rotation)
-                .cmp(&(&b.member.identities, b.member.rotation))
-                .then(a.display.frame.x.total_cmp(&b.display.frame.x))
-                .then(a.display.frame.y.total_cmp(&b.display.frame.y))
-        });
-        for i in 1..members.len() {
-            let (before, rest) = members.split_at_mut(i);
-            let prev = &before[i - 1].member;
-            let cur = &mut rest[0].member;
-            if prev.identities == cur.identities && prev.rotation == cur.rotation {
-                cur.ordinal = prev.ordinal + 1;
-            }
+        members.sort_by(|a, b| a.member.identities.cmp(&b.member.identities));
+        for group in members.chunk_by_mut(|a, b| a.member.identities == b.member.identities) {
+            number_by_position(group);
         }
+        members.sort_by(|a, b| a.member.cmp(&b.member));
         Setup { displays: members }
     }
 
     /// Identita sestavy.
     pub fn id(&self) -> SetupId {
         SetupId(self.displays.iter().map(|d| d.member.clone()).collect())
+    }
+}
+
+/// `system_id` displeje, za který člen vystupuje: konec řetězu `mirror_of` (jen přes
+/// displeje ve výpisu); v cyklu displej s nejmenší identitou (a `system_id`) v cyklu.
+fn mirror_root(displays: &[Display], start: &Display) -> u32 {
+    let by_id = |id: u32| displays.iter().find(|d| d.system_id == id);
+    let mut path: Vec<&Display> = vec![start];
+    let mut current = start;
+    while let Some(next) = current.mirror_of.and_then(by_id) {
+        if let Some(pos) = path.iter().position(|d| d.system_id == next.system_id) {
+            return path[pos..]
+                .iter()
+                .min_by(|a, b| (&a.identity, a.system_id).cmp(&(&b.identity, b.system_id)))
+                .map_or(next.system_id, |d| d.system_id);
+        }
+        path.push(next);
+        current = next;
+    }
+    current.system_id
+}
+
+/// Očísluje stejné monitory podle polohy. Řadí se podél osy, ve které jsou od sebe
+/// nejdál (vedle sebe zleva doprava, nad sebou shora dolů), aby drobný posun na druhé ose
+/// pořadí neprohodil; relativní pořadí nemění ani posun počátku souřadnic.
+fn number_by_position(group: &mut [SetupDisplay]) {
+    let center = |d: &SetupDisplay| {
+        let f = &d.display.frame;
+        (f.x + f.width / 2.0, f.y + f.height / 2.0)
+    };
+    let spread = |axis: fn((f64, f64)) -> f64| {
+        let values = group.iter().map(|d| axis(center(d)));
+        let max = values.clone().fold(f64::MIN, f64::max);
+        let min = values.fold(f64::MAX, f64::min);
+        max - min
+    };
+    let horizontal = spread(|c| c.0) >= spread(|c| c.1);
+    group.sort_by(|a, b| {
+        let (ca, cb) = (center(a), center(b));
+        if horizontal {
+            ca.0.total_cmp(&cb.0).then(ca.1.total_cmp(&cb.1))
+        } else {
+            ca.1.total_cmp(&cb.1).then(ca.0.total_cmp(&cb.0))
+        }
+    });
+    for (ordinal, d) in (0_u32..).zip(group.iter_mut()) {
+        d.member.ordinal = ordinal;
     }
 }
 
@@ -213,7 +257,10 @@ mod tests {
         ]);
         assert_eq!(s.displays.len(), 1);
         assert_eq!(s.displays[0].display.system_id, 3);
-        assert_eq!(s.displays[0].member.identities, vec![DELL_L, DELL_R]);
+        assert_eq!(
+            s.displays[0].member.identities,
+            vec![mi(DELL_L), mi(DELL_R)]
+        );
     }
 
     #[test]
@@ -242,6 +289,140 @@ mod tests {
             Some(99),
         )]);
         assert_eq!(s.displays.len(), 1);
+        assert_eq!(s.displays[0].display.system_id, 2);
+        assert_eq!(s.displays[0].member.identities, vec![mi(DELL_L)]);
+    }
+
+    fn mi(identity: DisplayIdentity) -> MemberIdentity {
+        MemberIdentity {
+            identity,
+            rotation: Rotation::R0,
+        }
+    }
+
+    fn mirrored(system_id: u32, identity: DisplayIdentity, mirror_of: Option<u32>) -> Display {
+        disp(
+            system_id,
+            identity,
+            0.0,
+            0.0,
+            1920.0,
+            1080.0,
+            Rotation::R0,
+            mirror_of,
+        )
+    }
+
+    #[test]
+    fn mirror_group_of_three_counts_as_one_display() {
+        let s = Setup::from_displays(&[
+            mirrored(1, BUILTIN, Some(3)),
+            mirrored(2, DELL_L, Some(3)),
+            mirrored(3, DELL_R, None),
+        ]);
+        assert_eq!(s.displays.len(), 1);
+        assert_eq!(
+            s.displays[0].member.identities,
+            vec![mi(BUILTIN), mi(DELL_L), mi(DELL_R)]
+        );
+    }
+
+    #[test]
+    fn mirror_cycle_keeps_both_displays_as_one_group() {
+        let s = Setup::from_displays(&[mirrored(2, DELL_L, Some(3)), mirrored(3, DELL_R, Some(2))]);
+        assert_eq!(s.displays.len(), 1);
+        assert_eq!(
+            s.displays[0].member.identities,
+            vec![mi(DELL_L), mi(DELL_R)]
+        );
+    }
+
+    #[test]
+    fn mirror_chain_keeps_every_display() {
+        let s = Setup::from_displays(&[
+            mirrored(1, BUILTIN, Some(2)),
+            mirrored(2, DELL_L, Some(3)),
+            mirrored(3, DELL_R, None),
+        ]);
+        assert_eq!(s.displays.len(), 1);
+        assert_eq!(s.displays[0].display.system_id, 3);
+        assert_eq!(
+            s.displays[0].member.identities,
+            vec![mi(BUILTIN), mi(DELL_L), mi(DELL_R)]
+        );
+    }
+
+    #[test]
+    fn self_mirror_keeps_display() {
+        let s = Setup::from_displays(&[mirrored(2, DELL_L, Some(2))]);
+        assert_eq!(s.displays.len(), 1);
+        assert_eq!(s.displays[0].member.identities, vec![mi(DELL_L)]);
+    }
+
+    #[test]
+    fn rotation_of_mirroring_display_is_part_of_id() {
+        let mut rotated = mirrored(2, DELL_L, Some(3));
+        rotated.rotation = Rotation::R90;
+        let a = Setup::from_displays(&[mirrored(2, DELL_L, Some(3)), mirrored(3, DELL_R, None)]);
+        let b = Setup::from_displays(&[rotated.clone(), mirrored(3, DELL_R, None)]);
+        assert_ne!(a.id(), b.id());
+        // Obrácený směr zrcadlení se stejným otočením každého displeje = stejná identita.
+        let mut rotated_primary = mirrored(2, DELL_L, None);
+        rotated_primary.rotation = Rotation::R90;
+        let c = Setup::from_displays(&[rotated_primary, mirrored(3, DELL_R, Some(2))]);
+        assert_eq!(b.id(), c.id());
+    }
+
+    #[test]
+    fn stacked_twins_keep_ordinal_after_small_horizontal_nudge() {
+        let top_right_of_bottom = Setup::from_displays(&[
+            disp(
+                5,
+                NO_SERIAL,
+                5.0,
+                -1080.0,
+                1920.0,
+                1080.0,
+                Rotation::R0,
+                None,
+            ),
+            disp(6, NO_SERIAL, 0.0, 0.0, 1920.0, 1080.0, Rotation::R0, None),
+        ]);
+        let top_left_of_bottom = Setup::from_displays(&[
+            disp(
+                5,
+                NO_SERIAL,
+                -5.0,
+                -1080.0,
+                1920.0,
+                1080.0,
+                Rotation::R0,
+                None,
+            ),
+            disp(6, NO_SERIAL, 0.0, 0.0, 1920.0, 1080.0, Rotation::R0, None),
+        ]);
+        for s in [top_right_of_bottom, top_left_of_bottom] {
+            let first = s.displays.iter().find(|d| d.member.ordinal == 0).unwrap();
+            assert_eq!(first.display.system_id, 5, "horní monitor má pořadí 0");
+        }
+    }
+
+    #[test]
+    fn twins_with_different_rotations_both_get_ordinal_zero() {
+        let s = Setup::from_displays(&[
+            disp(5, NO_SERIAL, 0.0, 0.0, 1920.0, 1080.0, Rotation::R0, None),
+            disp(
+                6,
+                NO_SERIAL,
+                1920.0,
+                0.0,
+                1080.0,
+                1920.0,
+                Rotation::R90,
+                None,
+            ),
+        ]);
+        assert!(s.displays.iter().all(|d| d.member.ordinal == 0));
     }
 
     fn twins(left_id: u32, right_id: u32, dx: f64) -> Vec<Display> {
