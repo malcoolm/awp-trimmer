@@ -6,9 +6,11 @@
 //! přechod pozadí zleva doprava. Při správném řezání sedí rámečky na okrajích obrazovek
 //! a čáry pokračují přes hrany bez posunu a skoku v měřítku.
 
+use std::io::IsTerminal;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
+use awp_core::layout::RectMm;
 use image::{Rgb, RgbImage};
 use serde::Deserialize;
 
@@ -28,46 +30,54 @@ const FRAME_MM: f64 = 4.0;
 /// Nejvíc pixelů výstupu (zhruba 900 MB v paměti).
 const MAX_PIXELS: f64 = 300e6;
 
-/// Obdélník displeje ve výstupu `awp-probe layout` (mm).
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
-pub struct LayoutRect {
-    pub x: f64,
-    pub y: f64,
-    pub width: f64,
-    pub height: f64,
-}
-
 #[derive(Deserialize)]
 struct ProbeLayout {
-    layout: Vec<ProbeDisplay>,
+    layout: Vec<LayoutDisplay>,
 }
 
-#[derive(Deserialize)]
-struct ProbeDisplay {
-    rect: LayoutRect,
+/// Displej ve výstupu `awp-probe layout`: název a obdélník v mm.
+#[derive(Debug, Clone, Deserialize)]
+pub struct LayoutDisplay {
+    pub name: String,
+    pub rect: RectMm,
 }
 
-/// Načte obdélníky displejů z výstupu `awp-probe layout`.
-pub fn parse_layout(json: &str) -> Result<Vec<LayoutRect>> {
+/// Načte displeje z výstupu `awp-probe layout`.
+pub fn parse_layout(json: &str) -> Result<Vec<LayoutDisplay>> {
     let parsed: ProbeLayout =
         serde_json::from_str(json).context("vstup není výstup `awp-probe layout`")?;
-    let rects: Vec<LayoutRect> = parsed.layout.into_iter().map(|d| d.rect).collect();
-    if rects.is_empty() {
+    if parsed.layout.is_empty() {
         bail!("rozložení neobsahuje žádný displej");
     }
-    let valid = |r: &LayoutRect| {
+    let valid = |r: &RectMm| {
         [r.x, r.y, r.width, r.height].iter().all(|v| v.is_finite())
             && r.width > 0.0
             && r.height > 0.0
     };
-    if !rects.iter().all(valid) {
+    if !parsed.layout.iter().all(|d| valid(&d.rect)) {
         bail!("rozložení obsahuje neplatný obdélník displeje");
     }
-    Ok(rects)
+    Ok(parsed.layout)
+}
+
+/// Rozměr obrazce v pixelech; chyba pro nulový nebo příliš velký obrazec.
+pub fn dimensions(rects: &[RectMm], px_per_mm: f64) -> Result<(u32, u32)> {
+    if !(px_per_mm.is_finite() && px_per_mm > 0.0) {
+        bail!("hustota musí být kladné číslo");
+    }
+    let (_, _, ow, oh) = outline(rects);
+    let (w, h) = ((ow * px_per_mm).round(), (oh * px_per_mm).round());
+    if w < 1.0 || h < 1.0 {
+        bail!("obrazec by měl nulový rozměr, zvyš --px-na-mm");
+    }
+    if w * h > MAX_PIXELS {
+        bail!("obrazec by byl příliš velký ({w}×{h} px), sniž --px-na-mm");
+    }
+    Ok((w as u32, h as u32))
 }
 
 /// Obrys všech displejů (x, y, šířka, výška) v mm.
-fn outline(rects: &[LayoutRect]) -> (f64, f64, f64, f64) {
+fn outline(rects: &[RectMm]) -> (f64, f64, f64, f64) {
     let left = rects.iter().map(|r| r.x).fold(f64::MAX, f64::min);
     let top = rects.iter().map(|r| r.y).fold(f64::MAX, f64::min);
     let right = rects.iter().map(|r| r.x + r.width).fold(f64::MIN, f64::max);
@@ -100,11 +110,10 @@ fn hue(h: f64, v: f64) -> [u8; 3] {
     [byte(r), byte(g), byte(b)]
 }
 
-/// Obrazec pro rozložení; rozměr = obrys displejů × `px_per_mm`.
-pub fn render(rects: &[LayoutRect], px_per_mm: f64) -> RgbImage {
+/// Obrazec pro rozložení; rozměr = obrys displejů × `px_per_mm` (viz `dimensions`).
+pub fn render(rects: &[RectMm], px_per_mm: f64) -> RgbImage {
     let (ox, oy, ow, oh) = outline(rects);
-    let width = (ow * px_per_mm).round() as u32;
-    let height = (oh * px_per_mm).round() as u32;
+    let (width, height) = dimensions(rects, px_per_mm).unwrap_or((0, 0));
     let (cx, cy) = (ow / 2.0, oh / 2.0);
     let diag = std::f64::consts::SQRT_2;
     RgbImage::from_fn(width, height, |px, py| {
@@ -143,26 +152,28 @@ pub fn render(rects: &[LayoutRect], px_per_mm: f64) -> RgbImage {
 
 /// `cargo xtask testovaci-obrazec`: rozložení ze stdin, obrazec do `output` (PNG).
 pub fn run(output: &Path, px_per_mm: f64) -> Result<()> {
-    if !(px_per_mm.is_finite() && px_per_mm > 0.0) {
-        bail!("hustota musí být kladné číslo");
+    if std::io::stdin().is_terminal() {
+        bail!(
+            "rozložení čtu ze vstupu: awp-probe layout | cargo xtask testovaci-obrazec <výstup.png>"
+        );
     }
     let mut json = String::new();
     std::io::Read::read_to_string(&mut std::io::stdin(), &mut json)
         .context("nejde číst standardní vstup")?;
-    let rects = parse_layout(&json)?;
-    let (_, _, ow, oh) = outline(&rects);
-    if ow * oh * px_per_mm * px_per_mm > MAX_PIXELS {
-        bail!("obrazec by byl příliš velký, sniž --px-na-mm");
-    }
+    let displays = parse_layout(&json)?;
+    let rects: Vec<RectMm> = displays.iter().map(|d| d.rect).collect();
+    let (width, height) = dimensions(&rects, px_per_mm)?;
     let img = render(&rects, px_per_mm);
     img.save(output)
         .with_context(|| format!("nejde uložit {}", output.display()))?;
     println!(
-        "{}: {}×{} px, {px_per_mm} px/mm",
-        output.display(),
-        img.width(),
-        img.height()
+        "{}: {width}×{height} px, {px_per_mm} px/mm",
+        output.display()
     );
+    let names = ["červený", "zelený", "fialový", "oranžový", "modrý", "žlutý"];
+    for (i, d) in displays.iter().enumerate() {
+        println!("  {}: rámeček {}", d.name, names[i % names.len()]);
+    }
     Ok(())
 }
 
@@ -179,8 +190,8 @@ mod tests {
       ]
     }"#;
 
-    fn rect(x: f64, y: f64, width: f64, height: f64) -> LayoutRect {
-        LayoutRect {
+    fn rect(x: f64, y: f64, width: f64, height: f64) -> RectMm {
+        RectMm {
             x,
             y,
             width,
@@ -192,8 +203,8 @@ mod tests {
     fn parses_probe_layout_json() {
         let rects = parse_layout(PROBE_JSON).unwrap();
         assert_eq!(rects.len(), 3);
-        assert_eq!(rects[0], rect(383.1, 298.9, 301.2, 195.6));
-        assert_eq!(rects[2], rect(531.4, 0.0, 531.4, 298.9));
+        assert_eq!(rects[0].rect, rect(383.1, 298.9, 301.2, 195.6));
+        assert_eq!(rects[2].rect, rect(531.4, 0.0, 531.4, 298.9));
     }
 
     #[test]
@@ -202,8 +213,31 @@ mod tests {
         assert!(parse_layout(r#"{"layout": []}"#).is_err());
     }
 
-    fn two() -> Vec<LayoutRect> {
+    fn two() -> Vec<RectMm> {
         vec![rect(0.0, 0.0, 100.0, 50.0), rect(100.0, 0.0, 100.0, 50.0)]
+    }
+
+    #[test]
+    fn parses_display_names() {
+        let names: Vec<_> = parse_layout(PROBE_JSON)
+            .unwrap()
+            .into_iter()
+            .map(|d| d.name)
+            .collect();
+        assert_eq!(names, ["Notebook", "Dell L", "Dell R"]);
+    }
+
+    #[test]
+    fn degenerate_size_is_error() {
+        let tiny = [rect(0.0, 0.0, 0.01, 0.01)];
+        assert!(dimensions(&tiny, 10.5).is_err());
+    }
+
+    #[test]
+    fn oversized_pattern_is_error() {
+        let long = [rect(0.0, 0.0, 5e7, 0.05)];
+        assert!(dimensions(&long, 10.5).is_err());
+        assert_eq!(dimensions(&two(), 2.0).unwrap(), (400, 100));
     }
 
     #[test]

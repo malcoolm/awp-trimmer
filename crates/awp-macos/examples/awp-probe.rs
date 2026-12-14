@@ -86,7 +86,7 @@ mod probe {
                 let setup = awp_core::setup::Setup::from_displays(&awp_macos::displays(mtm)?);
                 let layout = awp_core::layout::derive_layout(
                     &setup,
-                    mezera,
+                    gap(mezera)?,
                     &std::collections::BTreeMap::new(),
                 );
                 let rects: Vec<_> = setup
@@ -117,8 +117,19 @@ mod probe {
         Ok(())
     }
 
-    /// Nakrájí obrázek pro aktuální sestavu a nastaví řezy; zrcadlená skupina dostane jeden
-    /// řez na všechny své displeje. Vypíše řezy a upozornění na nízké rozlišení jako JSON.
+    /// Mezera v mm z příkazové řádky: 0 nebo kladné číslo do 1000 (jádro by jinou hodnotu
+    /// potichu bralo jako 0).
+    fn gap(mezera: f64) -> Result<f64, Box<dyn std::error::Error>> {
+        if mezera == 0.0 || (mezera > 0.0 && mezera <= 1000.0) {
+            Ok(mezera)
+        } else {
+            Err(format!("mezera {mezera} mm není v rozsahu 0–1000").into())
+        }
+    }
+
+    /// Nakrájí obrázek pro aktuální sestavu a nastaví řezy. Zrcadlená skupina dostane jeden
+    /// řez: nastaví se kořeni skupiny (zrcadlící displej nemá vlastní obrazovku a zobrazí
+    /// totéž). Vypíše řezy a upozornění na nízké rozlišení jako JSON.
     fn slice(
         mtm: awp_macos::MainThreadMarker,
         image: &std::path::Path,
@@ -130,8 +141,11 @@ mod probe {
 
         let displays = awp_macos::displays(mtm)?;
         let setup = awp_core::setup::Setup::from_displays(&displays);
-        let layout =
-            awp_core::layout::derive_layout(&setup, mezera, &std::collections::BTreeMap::new());
+        let layout = awp_core::layout::derive_layout(
+            &setup,
+            gap(mezera)?,
+            &std::collections::BTreeMap::new(),
+        );
         let members: std::collections::BTreeSet<_> =
             setup.displays.iter().map(|d| d.member.clone()).collect();
         let area = continuous_area(&layout, &members).ok_or("žádný displej")?;
@@ -141,43 +155,56 @@ mod probe {
             height: loaded.pixels.height(),
         };
         let crop = default_crop(size, area.width / area.height);
-        let name_of = |m: &awp_core::setup::SetupMember| {
+        let root_of = |m: &awp_core::setup::SetupMember| {
             setup
                 .displays
                 .iter()
                 .find(|d| &d.member == m)
-                .map(|d| d.display.name.clone())
-                .unwrap_or_default()
+                .map(|d| &d.display)
         };
         let warnings: Vec<_> = low_resolution(&setup, &layout, &members, area, crop, size)
             .iter()
-            .map(|w| serde_json::json!({ "name": name_of(&w.member), "magnification": w.magnification }))
+            .map(|w| {
+                let name = root_of(&w.member)
+                    .map(|d| d.name.clone())
+                    .unwrap_or_default();
+                serde_json::json!({ "name": name, "magnification": w.magnification })
+            })
             .collect();
 
+        // Nejdřív všechny řezy na disk; když se některý nepovede, smažou se a pozadí zůstane.
         let dir = slice_dir()?;
         let run = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)?
             .as_millis();
-        let mut out = Vec::new();
+        let mut written = Vec::new();
         for s in slice(&loaded.pixels, &setup, &layout, &members, area, crop) {
-            let targets: Vec<u32> = displays
+            let root = root_of(&s.member).ok_or("displej řezu nenalezen")?;
+            let path = dir.join(format!("{run}-{}.png", root.system_id));
+            if let Err(e) = save_png(&s.image, loaded.icc_profile.as_deref(), &path) {
+                for (_, p) in &written {
+                    let _ = std::fs::remove_file(p);
+                }
+                return Err(e.into());
+            }
+            written.push((root, path));
+        }
+        let mut out = Vec::new();
+        for (root, path) in written {
+            awp_macos::set_wallpaper(mtm, root.system_id, &path)?;
+            let mirrors: Vec<u32> = displays
                 .iter()
-                .filter(|d| s.member.identities.iter().any(|m| m.identity == d.identity))
+                .filter(|d| d.mirror_of == Some(root.system_id))
                 .map(|d| d.system_id)
                 .collect();
-            let first = targets.first().ok_or("displej řezu nenalezen")?;
-            let path = dir.join(format!("{run}-{first}.png"));
-            save_png(&s.image, loaded.icc_profile.as_deref(), &path)?;
-            for id in &targets {
-                awp_macos::set_wallpaper(mtm, *id, &path)?;
-            }
             out.push(serde_json::json!({
-                "system_ids": targets,
-                "name": name_of(&s.member),
+                "system_id": root.system_id,
+                "mirrored_by": mirrors,
+                "name": root.name,
                 "path": path,
             }));
         }
-        remove_old_runs(&dir)?;
+        remove_old_runs(&dir, run);
         let result = serde_json::json!({ "slices": out, "low_resolution": warnings });
         println!("{}", serde_json::to_string_pretty(&result)?);
         Ok(())
@@ -191,29 +218,39 @@ mod probe {
         Ok(dir)
     }
 
-    /// Smaže řezy starších běhů; ponechá dva nejnovější (aktuální a jednu předchozí
-    /// generaci, na kterou můžou odkazovat plochy, kam se ještě nepřepnulo; spec 7.5).
-    fn remove_old_runs(dir: &std::path::Path) -> std::io::Result<()> {
+    /// Smaže řezy starších běhů; ponechá běh `current` a nejnovější z ostatních (jedna
+    /// předchozí generace, na kterou můžou odkazovat plochy, kam se ještě nepřepnulo;
+    /// spec 7.5). Chyby mazání jen vypíše, pozadí už je nastavené.
+    fn remove_old_runs(dir: &std::path::Path, current: u128) {
         let run_of = |p: &std::path::Path| -> Option<u128> {
             if p.extension()? != "png" {
                 return None;
             }
             p.file_stem()?.to_str()?.split('-').next()?.parse().ok()
         };
-        let files: Vec<_> = std::fs::read_dir(dir)?
-            .filter_map(|e| e.ok().map(|e| e.path()))
-            .filter_map(|p| run_of(&p).map(|run| (run, p)))
-            .collect();
-        let mut runs: Vec<u128> = files.iter().map(|(run, _)| *run).collect();
-        runs.sort_unstable();
-        runs.dedup();
-        let keep: Vec<u128> = runs.iter().rev().take(2).copied().collect();
+        let files: Vec<_> = match std::fs::read_dir(dir) {
+            Ok(entries) => entries
+                .filter_map(|e| e.ok().map(|e| e.path()))
+                .filter_map(|p| run_of(&p).map(|run| (run, p)))
+                .collect(),
+            Err(e) => {
+                eprintln!("úklid řezů: {e}");
+                return;
+            }
+        };
+        let previous = files
+            .iter()
+            .map(|(run, _)| *run)
+            .filter(|run| *run != current)
+            .max();
         for (run, path) in files {
-            if !keep.contains(&run) {
-                std::fs::remove_file(path)?;
+            if run != current
+                && Some(run) != previous
+                && let Err(e) = std::fs::remove_file(&path)
+            {
+                eprintln!("úklid řezů: {}: {e}", path.display());
             }
         }
-        Ok(())
     }
 
     /// Čas `HH:MM:SS.mmm` v UTC (stačí k měření odstupů mezi událostmi).
