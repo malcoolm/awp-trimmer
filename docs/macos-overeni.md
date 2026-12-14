@@ -14,7 +14,7 @@ Nástroj: `cargo run -p awp-macos --example awp-probe -- <příkaz>` (dál jen `
   s výchozím výřezem a nastaví řezy (zrcadlené displeje jeden řez); řezy v
   `~/Library/Application Support/awp-trimmer/rendered/<klíč sestavy>/` a zapíšou se do
   `state.json` (úložiště aplikace od #10; dřív `~/Library/Caches/awp-trimmer/probe/`),
-  ponechají se dva poslední běhy. Velké obrázky s `cargo run --release …`.
+  ponechají se dvě poslední generace. Velké obrázky s `cargo run --release …`.
 - `awp-probe setup` – sestava aktuálních displejů (zrcadlené sloučené) a její identita jako JSON
 - `awp-probe layout [--mezera <mm>]` – fyzické rozložení aktuální sestavy v mm a sousedství jako JSON
 

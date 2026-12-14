@@ -180,15 +180,20 @@ mod probe {
         let run = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)?
             .as_millis();
-        store.ensure_setup_dir(&id)?;
-        let mut written = Vec::new();
-        let mut stored = Vec::new();
+        // Všechna hledání, která mohou selhat, před prvním zápisem.
+        let mut targets = Vec::new();
         for s in slice(&loaded.pixels, &setup, &layout, &members, area, crop) {
             let index = setup
                 .displays
                 .iter()
                 .position(|d| d.member == s.member)
                 .ok_or("displej řezu nenalezen")?;
+            targets.push((s, index));
+        }
+        store.ensure_setup_dir(&id)?;
+        let mut written = Vec::new();
+        let mut stored = Vec::new();
+        for (s, index) in targets {
             let root = &setup.displays[index].display;
             let file = awp_core::store::Store::slice_file(&id, run, index);
             let path = store.absolute(&file);
@@ -218,6 +223,9 @@ mod probe {
             }
             return Err(e.into());
         }
+        // Stav je už uložený s novou generací. Když nastavení některého displeje selže, ostatní
+        // můžou zůstat se starým obrázkem a soubory zůstanou (nic nevisí do prázdna); nové
+        // spuštění nebo aplikace (#10) je nastaví znovu.
         let mut out = Vec::new();
         for (root, path) in written {
             awp_macos::set_wallpaper(mtm, root.system_id, &path)?;
