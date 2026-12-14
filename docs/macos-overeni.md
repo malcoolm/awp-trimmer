@@ -15,7 +15,7 @@ Nástroj: `cargo run -p awp-macos --example awp-probe -- <příkaz>` (dál jen `
 
 | # | Postup | Očekávání | Skutečnost | Dopad na návrh |
 |---|---|---|---|---|
-| 1 | `list` se všemi třemi displeji | identity vyplněné, `builtin: true` jen u notebooku, 24" FullHD ≈ 531×299 mm | | |
+| 1 | `list` se všemi třemi displeji | identity vyplněné, `builtin: true` jen u notebooku, 24" FullHD ≈ 531×299 mm | Notebook otevřený: 3 displeje, identity vyplněné a různé, `builtin: true` jen u Built-in Retina Display (3024×1964 px, `frame` 1512×982 bodů, 301×196 mm). Oba Delly 1920×1080, 530×301 mm (úhlopříčka 24,0"). Se zavřeným notebookem `list` vrací jen oba Delly. Počátek souřadnic (0,0) je vždy na hlavním displeji, takže se po zavření a otevření notebooku `frame` všech displejů posune. | Monitory rozlišovat podle `identity`, ne podle `frame`. U Retiny se liší body a pixely: obrázek pro displej připravovat v `pixel_size`. |
 | 2 | Jeden 24" otočit na výšku (Nastavení → Monitory → Otočení), `list` | `rotation` R90 nebo R270, `pixel_size` 1080×1920, `physical_mm` na výšku | | |
 | 3 | Zapnout zrcadlení dvou displejů, `list` | `mirror_of` vyplněné u zrcadleného; `cargo test -p awp-macos` projde i se zapnutým zrcadlením | | |
 | 4 | `set` na každý displej zvlášť jiný obrázek | mění se jen zvolený displej, `current` ukáže novou cestu | Ověřeno na vestavěném displeji: obrázek ostrý přes celou obrazovku. `current` hned po `set` hlásil ještě staré pozadí, novou cestu až o chvíli později (macOS přepíná asynchronně). Více displejů: čeká se na monitory. | Kontrola „odpovídá pozadí sestavě?“ (spec 7.5) nesmí číst `current` hned po `set`; porovnává se s tím, co aplikace naposledy nastavila. |
