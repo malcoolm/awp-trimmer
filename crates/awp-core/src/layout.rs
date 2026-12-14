@@ -1,6 +1,6 @@
 //! Fyzické rozložení („virtuální stůl“ v mm), odvozené z uspořádání v bodech.
 //!
-//! Displeje se skládají od hlavního displeje po sousedech (návrh
+//! Displeje se skládají po sousedech od největšího displeje (návrh
 //! `2026-12-14-fyzicke-rozlozeni-design.md`, varianta A): každý se přiloží k už umístěnému
 //! sousedovi, se kterým má nejdelší společnou hranu, ke stejné straně jako v Nastavení.
 //! Podél hrany se hrany nebo středy zarovnané v bodech přichytí, jinak se zachová poměrná
@@ -65,10 +65,14 @@ pub fn derive_layout(
             (mm.width, mm.height)
         })
         .collect();
-    let root = setup
-        .displays
-        .iter()
-        .position(|d| d.display.frame.x == 0.0 && d.display.frame.y == 0.0)
+    // Kořen je největší displej: menší se přikládají k větším, takže se jejich poloha
+    // přepočítává měřítkem většího displeje a malá odchylka v bodech zůstane malá i v mm.
+    let root = (0..n)
+        .max_by(|&a, &b| {
+            (sizes[a].0 * sizes[a].1)
+                .total_cmp(&(sizes[b].0 * sizes[b].1))
+                .then(b.cmp(&a))
+        })
         .unwrap_or(0);
     rects[root] = Some(RectMm {
         x: 0.0,
@@ -272,8 +276,28 @@ mod tests {
         let (nb, left, right) = (rect_of(&l, &s, 1), rect_of(&l, &s, 2), rect_of(&l, &s, 3));
         assert!(close(left.x, 0.0) && close(left.y, 0.0), "{left:?}");
         assert!(close(right.x, 530.087) && close(right.y, 0.0), "{right:?}");
-        assert!(close(nb.x, 288.949) && close(nb.y, 301.451), "{nb:?}");
+        assert!(close(nb.x, 356.288) && close(nb.y, 301.451), "{nb:?}");
         assert!(no_overlaps(&l));
+    }
+
+    #[test]
+    fn notebook_under_junction_stays_near_junction() {
+        // Skutečné uspořádání: střed notebooku (756) je 8 bodů vpravo od spoje Dellů (748).
+        let (s, l) = layout(
+            &[
+                notebook((0.0, 0.0, 1512.0, 982.0)),
+                dell(2, DELL_L, -1172.0, -1080.0),
+                dell(3, DELL_R, 748.0, -1080.0),
+            ],
+            0.0,
+        );
+        let (nb, right) = (rect_of(&l, &s, 1), rect_of(&l, &s, 3));
+        let offset = nb.x + nb.width / 2.0 - right.x;
+        let expected = 8.0 * DELL_MM.0 / 1920.0;
+        assert!(
+            close(offset, expected),
+            "posun od spoje {offset} mm, čekáno {expected}"
+        );
     }
 
     #[test]

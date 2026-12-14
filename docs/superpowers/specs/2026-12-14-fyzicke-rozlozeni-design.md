@@ -13,7 +13,7 @@ velikosti vezme v mm.
 
 | Varianta | Pro | Proti |
 |---|---|---|
-| **A) Skládání od hlavního displeje po sousedech** *(zvoleno uživatelem)* | Jednoduché, přesně testovatelné, předvídatelné | Uzavřený kruh sousedů (mřížka 2×2 různých monitorů) se nemusí přesně sejít; doladí editor |
+| **A) Skládání po sousedech** *(zvoleno uživatelem)* | Jednoduché, přesně testovatelné, předvídatelné | Uzavřený kruh sousedů (mřížka 2×2 různých monitorů) se nemusí přesně sejít; doladí editor |
 | B) Soustava rovnic přes všechna sousedství (nejmenší čtverce) | Lépe zvládne mřížky | Složitější, číselně citlivé, pro 2–3 monitory bez přínosu |
 | C) Přepočet bodů na mm po osách | Nejjednodušší | U různých hustot překryvy a díry; vyřazeno |
 
@@ -22,6 +22,10 @@ velikosti vezme v mm.
 - **Uživatel (2026-12-14):** varianta A; zarovnání podél hrany **přichytávat** (hrany nebo
   středy zarovnané v bodech zůstanou zarovnané přesně i v mm), jinak zachovat poměrnou
   polohu.
+- **Volba návrhu (upřesněno při implementaci):** skládá se od **největšího** displeje, ne od
+  hlavního. Když se velký displej přikládá k malému, jeho poloha se přepočítá měřítkem
+  malého a odchylka se zvětší: na skutečné sestavě vyšel notebook umístěný v bodech 8 bodů od
+  spoje Dellů v mm 75 mm od spoje. Od největšího displeje vyjde 2,2 mm.
 - **Volba návrhu:** každý displej se přiloží k už umístěnému sousedovi, se kterým má
   **nejdelší společnou hranu** (v bodech). Jinak by se na sestavě 2× 24" nad notebookem
   pravý monitor přiložil k notebooku a překryl levý.

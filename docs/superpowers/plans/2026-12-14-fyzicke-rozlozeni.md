@@ -209,7 +209,8 @@ Algoritmus:
 
 ```
 velikosti = display_size_mm(displej, diagonals.get(člen))
-kořen = displej s frame.x == 0 && frame.y == 0, jinak první; rect kořene v (0, 0)
+kořen = největší displej (plocha v mm), při shodě menší index; rect kořene v (0, 0)
+  (upřesněno při implementaci, viz krátký návrh; původně hlavní displej)
 gap = gap_mm, je-li konečné a > 0, jinak 0
 dokud existuje neumístěný displej sousedící s umístěným:
     vyber hranu (umístěný rodič P, neumístěné dítě C) s největším shared_pt;
