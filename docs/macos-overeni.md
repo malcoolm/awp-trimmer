@@ -57,6 +57,21 @@ nastavení s novým názvem souboru.
 | 19 | `awp-probe setup` na výchozí sestavě (notebook + 2 Delly), pak: zavřít notebook; otevřít; odpojit a připojit Dell; zrcadlit Delly oběma směry; otočit Dell a vrátit | Stejné monitory = stejná identita; zavřený notebook, zrcadlení a otočení = jiná; směr zrcadlení identitu nemění | Výchozí: 3 členové. Zavřený notebook: 2 displeje, identita jiná. Po otevření i po odpojení a připojení Dellu stejná jako výchozí. Zrcadlení: 2 členové, dellí skupina se 2 identitami (za skupinu vystupuje displej, který nic nezrcadlí); identita jiná než výchozí, ale stejná pro oba směry zrcadlení. Otočený Dell (R90): jiná; po návratu na 0° stejná jako výchozí. Otočení opět rozhodilo uspořádání monitorů (viz bod 15). | Identita sestavy (spec 7.3) se chová podle návrhu. |
 | 20 | `awp-probe list` a `layout` (story #4): výchozí režimy; notebook 1800 × 1169 a Dell 1280 × 720; Dell otočený o 90° | `native_pixels` je nativní rozlišení panelu nezávisle na režimu, v zobrazené orientaci; rozložení v mm odpovídá uspořádání | Výchozí: nativní = režim (3024×1964, 2× 1920×1080). Notebook v režimu 3600×2338 a Dell v režimu 1280×720: nativní dál 3024×1964 a 1920×1080. Otočený Dell (R90): nativní 1080×1920. V režimu 1280×720 hlásil macOS u Dellu fyzickou velikost 533×300 mm místo 530×301. `layout`: Delly vedle sebe nahoře zarovnané, notebook pod nimi, střed notebooku 2,2 mm od spoje Dellů (v Nastavení 8 bodů). | Odhad velikosti při rozbitém EDID počítá z nativních pixelů. Uložené rozložení se porovnává s tolerancí 1 %, aby drobná odchylka hlášené velikosti po změně režimu rozložení nepřepočítala. |
 
+## Nakrájení (story #7)
+
+Kontrolní obrazec: `awp-probe layout [--mezera <mm>] | cargo xtask testovaci-obrazec <výstup.png>`
+(mřížka po 1/5/10 cm s popisky souřadnic v cm, úhlopříčky a kružnice po 5 cm, barevný
+rámeček uvnitř každého displeje), pak `awp-probe slice [--mezera <mm>] <výstup.png>`
+(release build).
+
+| # | Postup | Očekávání | Skutečnost | Dopad na návrh |
+|---|---|---|---|---|
+| 21 | Obrazec pro sestavu 2× Dell + notebook bez mezery, `slice` | rámečky na okrajích obrazovek, čáry, úhlopříčky a kružnice přes hrany bez posunu a skoku v měřítku; po třetím běhu soubory jen ze dvou posledních | Nakrájení obrazce 11161×5193 px trvalo 0,7 s, bez upozornění na rozlišení. Rámečky sedí na okrajích všech tří obrazovek, popisky souřadnic navazují. Na hraně Dellů vzor navazuje, svislé čáry posunuté o šířku rámečků (bez mezery očekávané). Kružnice a úhlopříčky z Dellů na notebook navazují podle uspořádání v Nastavení (notebook fyzicky stojí víc pod levým Dellem, než je nastaveno; obrazec to ukáže). Pravý Dell měl při prvním běhu aktuální plochu s aplikací na celou obrazovku a dostal obrazec až po jejím zavření (bod 5). Po třetím běhu v adresáři probe soubory jen ze dvou posledních běhů. Barvy rámečků jdou podle pořadí sestavy (notebook první), generátor vypíše přiřazení. | Řezání sedí na hrany i při různé hustotě pixelů. Nastavení pozadí po přepnutí plochy (spec 7.5) pokryje i plochu s aplikací na celou obrazovku. |
+| 22 | Obrazec i `slice` s `--mezera 14` (změřený součet rámečků Dellů) | úhlopříčky přes hranu Dellů pokračují jako pod rámečky | Mezi Delly obraz vypadá, jako by běžel pod rámečky. | Mezera v mm jako jediné nastavení stačí. |
+| 23 | Malý obrázek 1920×893 | upozornění u dotčených displejů | Upozornění u všech tří: Delly 2,0×, notebook 5,56× (odpovídá výpočtu). | – |
+| 24 | Zavřený notebook, nový obrazec a `slice` | řezy jen pro oba Delly | Sestava jen z Dellů, obrazec 11161×3139 px, řezy jen pro Delly, rámečky na okrajích, vzor navazuje. | – |
+| 25 | Zavřený notebook, Delly zrcadlené, `slice` | jeden řez pro zrcadlenou skupinu na obou | Levý Dell zrcadlí pravý (`mirror_of`), jeden řez nastavený kořeni skupiny, na obou Dellech stejný obrazec s rámečkem po celém obvodu. | Řez zrcadlené skupiny se nastavuje jen kořeni (zrcadlící displej nemá vlastní obrazovku, bod 3). |
+
 ## Shrnutí dopadů
 
 - **Identita a rozměry** (body 1–3): monitory rozlišovat podle `identity`, ne podle `frame`
