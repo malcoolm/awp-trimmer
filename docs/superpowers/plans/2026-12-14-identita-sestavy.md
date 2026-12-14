@@ -57,6 +57,13 @@ https://github.com/malcoolm/awp-trimmer/issues/3
 - Modify: `crates/awp-core/src/display.rs` (`Rotation` dostane `PartialOrd, Ord, Hash`)
 
 **Interfaces:**
+
+> Po závěrečné kontrole změněno: místo `identities: Vec<DisplayIdentity>` + `rotation` má
+> `SetupMember` pole `identities: Vec<MemberIdentity>` (`MemberIdentity { identity, rotation }`),
+> protože identita sestavy zahrnuje otočení **každého** displeje (spec 7.3). Pořadí se řídí osou,
+> ve které jsou stejné monitory od sebe nejdál; zrcadlové řetězy a cykly patří jednomu členovi.
+> Platí kód v `crates/awp-core/src/setup.rs`.
+
 - Consumes: `Display`, `DisplayIdentity`, `Rotation`, `PointRect` z `awp_core::display`.
 - Produces (používají #4 a #7):
 
