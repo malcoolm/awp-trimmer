@@ -172,22 +172,51 @@ mod probe {
             })
             .collect();
 
-        // Nejdřív všechny řezy na disk; když se některý nepovede, smažou se a pozadí zůstane.
-        let dir = slice_dir()?;
+        // Nejdřív stav (nečitelný state.json = konec bez zápisu), pak všechny řezy na disk;
+        // když se některý nepovede, smažou se a pozadí zůstane.
+        let store = awp_core::store::Store::new(awp_macos::app_support_dir()?);
+        let mut state = store.load()?;
+        let id = setup.id();
         let run = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)?
             .as_millis();
+        store.ensure_setup_dir(&id)?;
         let mut written = Vec::new();
+        let mut stored = Vec::new();
         for s in slice(&loaded.pixels, &setup, &layout, &members, area, crop) {
-            let root = root_of(&s.member).ok_or("displej řezu nenalezen")?;
-            let path = dir.join(format!("{run}-{}.png", root.system_id));
+            let index = setup
+                .displays
+                .iter()
+                .position(|d| d.member == s.member)
+                .ok_or("displej řezu nenalezen")?;
+            let root = &setup.displays[index].display;
+            let file = awp_core::store::Store::slice_file(&id, run, index);
+            let path = store.absolute(&file);
             if let Err(e) = save_png(&s.image, loaded.icc_profile.as_deref(), &path) {
                 for (_, p) in &written {
                     let _ = std::fs::remove_file(p);
                 }
                 return Err(e.into());
             }
+            stored.push(awp_core::store::StoredSlice {
+                member: s.member.clone(),
+                file,
+                pixel_size: PixelSize {
+                    width: s.image.width(),
+                    height: s.image.height(),
+                },
+            });
             written.push((root, path));
+        }
+        state.record(awp_core::store::StoredSetup {
+            id: id.clone(),
+            slices: stored,
+        });
+        if let Err(e) = store.save(&state) {
+            for (_, p) in &written {
+                let _ = std::fs::remove_file(p);
+            }
+            return Err(e.into());
         }
         let mut out = Vec::new();
         for (root, path) in written {
@@ -204,53 +233,10 @@ mod probe {
                 "path": path,
             }));
         }
-        remove_old_runs(&dir, run);
+        store.prune(&id, run);
         let result = serde_json::json!({ "slices": out, "low_resolution": warnings });
         println!("{}", serde_json::to_string_pretty(&result)?);
         Ok(())
-    }
-
-    /// Adresář řezů probe: `~/Library/Caches/awp-trimmer/probe/`.
-    fn slice_dir() -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
-        let home = std::env::var_os("HOME").ok_or("chybí proměnná HOME")?;
-        let dir = std::path::PathBuf::from(home).join("Library/Caches/awp-trimmer/probe");
-        std::fs::create_dir_all(&dir)?;
-        Ok(dir)
-    }
-
-    /// Smaže řezy starších běhů; ponechá běh `current` a nejnovější z ostatních (jedna
-    /// předchozí generace, na kterou můžou odkazovat plochy, kam se ještě nepřepnulo;
-    /// spec 7.5). Chyby mazání jen vypíše, pozadí už je nastavené.
-    fn remove_old_runs(dir: &std::path::Path, current: u128) {
-        let run_of = |p: &std::path::Path| -> Option<u128> {
-            if p.extension()? != "png" {
-                return None;
-            }
-            p.file_stem()?.to_str()?.split('-').next()?.parse().ok()
-        };
-        let files: Vec<_> = match std::fs::read_dir(dir) {
-            Ok(entries) => entries
-                .filter_map(|e| e.ok().map(|e| e.path()))
-                .filter_map(|p| run_of(&p).map(|run| (run, p)))
-                .collect(),
-            Err(e) => {
-                eprintln!("úklid řezů: {e}");
-                return;
-            }
-        };
-        let previous = files
-            .iter()
-            .map(|(run, _)| *run)
-            .filter(|run| *run != current)
-            .max();
-        for (run, path) in files {
-            if run != current
-                && Some(run) != previous
-                && let Err(e) = std::fs::remove_file(&path)
-            {
-                eprintln!("úklid řezů: {}: {e}", path.display());
-            }
-        }
     }
 
     /// Čas `HH:MM:SS.mmm` v UTC (stačí k měření odstupů mezi událostmi).

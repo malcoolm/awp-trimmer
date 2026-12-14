@@ -8,6 +8,8 @@ mod error;
 #[cfg(target_os = "macos")]
 mod events;
 #[cfg(target_os = "macos")]
+mod paths;
+#[cfg(target_os = "macos")]
 mod wallpaper;
 
 #[cfg(target_os = "macos")]
@@ -18,5 +20,7 @@ pub use error::MacError;
 pub use events::{SystemEvent, Watcher, run_main_loop, watch};
 #[cfg(target_os = "macos")]
 pub use objc2::MainThreadMarker;
+#[cfg(target_os = "macos")]
+pub use paths::app_support_dir;
 #[cfg(target_os = "macos")]
 pub use wallpaper::{current_wallpaper, set_wallpaper};

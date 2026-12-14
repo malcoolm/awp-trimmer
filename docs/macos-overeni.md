@@ -12,8 +12,9 @@ Nástroj: `cargo run -p awp-macos --example awp-probe -- <příkaz>` (dál jen `
 - `awp-probe watch` – vypisuje události s časem (UTC), ukončení Ctrl+C
 - `awp-probe slice <obrázek> [--mezera <mm>]` – nakrájí obrázek pro aktuální sestavu
   s výchozím výřezem a nastaví řezy (zrcadlené displeje jeden řez); řezy v
-  `~/Library/Caches/awp-trimmer/probe/`, ponechají se dva poslední běhy. Velké obrázky
-  s `cargo run --release …`.
+  `~/Library/Application Support/awp-trimmer/rendered/<klíč sestavy>/` a zapíšou se do
+  `state.json` (úložiště aplikace od #10; dřív `~/Library/Caches/awp-trimmer/probe/`),
+  ponechají se dva poslední běhy. Velké obrázky s `cargo run --release …`.
 - `awp-probe setup` – sestava aktuálních displejů (zrcadlené sloučené) a její identita jako JSON
 - `awp-probe layout [--mezera <mm>]` – fyzické rozložení aktuální sestavy v mm a sousedství jako JSON
 
@@ -62,7 +63,8 @@ nastavení s novým názvem souboru.
 Kontrolní obrazec: `awp-probe layout [--mezera <mm>] | cargo xtask testovaci-obrazec <výstup.png>`
 (mřížka po 1/5/10 cm s popisky souřadnic v cm, úhlopříčky a kružnice po 5 cm, barevný
 rámeček uvnitř každého displeje), pak `awp-probe slice [--mezera <mm>] <výstup.png>`
-(release build).
+(release build). Od #10 ukládá `slice` řezy do úložiště aplikace; řádek 21 níže popisuje
+starší ověření, kdy šly řezy do adresáře probe.
 
 | # | Postup | Očekávání | Skutečnost | Dopad na návrh |
 |---|---|---|---|---|
