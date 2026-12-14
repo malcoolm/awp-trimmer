@@ -130,7 +130,10 @@ ji aplikace odvodí z rozlišení a typické hustoty a uživatel ji může oprav
     vyrenderují v novém nativním rozlišení,
   - přesunutí displejů v Nastavení → Monitory: pokud se změnilo, kdo s kým sousedí, aplikace
     fyzické rozložení znovu odvodí, pozadí znovu nastaví a v liště upozorní „Rozložení se
-    změnilo – zkontrolovat“; drobný posun bez změny sousedství uložené rozložení nemění,
+    změnilo – zkontrolovat“; drobný posun bez změny sousedství uložené rozložení nemění.
+    Sousedství se kontroluje po každé změně sestavy, nejen po ručním přesunutí: macOS při
+    změně rozlišení nebo měřítka umí displeje sám přerovnat tak, že spolu přestanou
+    sousedit (`docs/macos-overeni.md` bod 13). **Rozhodnutí uživatele (2026-12-14).**
   - zrcadlení: zrcadlené displeje se berou jako jeden displej (ten, který systém hlásí jako
     hlavní ze zrcadlené skupiny).
 - **Fyzické rozložení („virtuální stůl“ v mm)**: systémové uspořádání je v bodech a u
