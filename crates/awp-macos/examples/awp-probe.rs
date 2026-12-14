@@ -27,6 +27,12 @@ mod probe {
         Watch,
         /// Vypíše sestavu aktuálních displejů (zrcadlené sloučené) a její identitu jako JSON.
         Setup,
+        /// Vypíše fyzické rozložení aktuální sestavy v mm a sousedství jako JSON.
+        Layout {
+            /// Mezera mezi sousedními displeji v mm (rámečky).
+            #[arg(long, default_value_t = 0.0)]
+            mezera: f64,
+        },
     }
 
     pub fn run() -> Result<(), Box<dyn std::error::Error>> {
@@ -66,6 +72,31 @@ mod probe {
                     })
                     .collect();
                 let out = serde_json::json!({ "id": setup.id(), "displays": displays });
+                println!("{}", serde_json::to_string_pretty(&out)?);
+            }
+            Cmd::Layout { mezera } => {
+                let setup = awp_core::setup::Setup::from_displays(&awp_macos::displays(mtm)?);
+                let layout = awp_core::layout::derive_layout(
+                    &setup,
+                    mezera,
+                    &std::collections::BTreeMap::new(),
+                );
+                let rects: Vec<_> = setup
+                    .displays
+                    .iter()
+                    .zip(&layout.displays)
+                    .map(|(d, l)| {
+                        serde_json::json!({
+                            "system_id": d.display.system_id,
+                            "name": d.display.name,
+                            "rect": l.rect,
+                        })
+                    })
+                    .collect();
+                let out = serde_json::json!({
+                    "layout": rects,
+                    "adjacency": awp_core::adjacency::adjacencies(&setup),
+                });
                 println!("{}", serde_json::to_string_pretty(&out)?);
             }
             Cmd::Watch => {
