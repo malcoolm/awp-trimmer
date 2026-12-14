@@ -2,8 +2,8 @@
 //! `awp-probe layout | cargo xtask testovaci-obrazec <výstup.png>`.
 //!
 //! Obrazec je vykreslený ve fyzických milimetrech podle rozložení displejů: mřížka po 1, 5
-//! a 10 cm, úhlopříčky a kružnice po 5 cm, rámeček 4 mm uvnitř každého displeje a barevný
-//! přechod pozadí zleva doprava. Při správném řezání sedí rámečky na okrajích obrazovek
+//! a 10 cm s popisky souřadnic v cm na kříženích po 10 cm, úhlopříčky a kružnice po 5 cm,
+//! rámeček 4 mm uvnitř každého displeje a barevný přechod pozadí zleva doprava. Při správném řezání sedí rámečky na okrajích obrazovek
 //! a čáry pokračují přes hrany bez posunu a skoku v měřítku.
 
 use std::io::IsTerminal;
@@ -26,6 +26,50 @@ pub const FRAME_COLORS: [[u8; 3]; 6] = [
 
 /// Šířka rámečku uvnitř displeje v mm.
 const FRAME_MM: f64 = 4.0;
+
+/// Barva popisků souřadnic.
+pub const LABEL_COLOR: [u8; 3] = [255, 255, 255];
+
+/// Odsazení popisku od křížení čar po 10 cm (vpravo dolů) v mm.
+pub const LABEL_OFFSET_MM: f64 = 2.0;
+
+/// Velikost bodu písma popisků v mm (znak 3×5 bodů, rozestup 1 bod).
+pub const LABEL_DOT_MM: f64 = 1.2;
+
+/// Písmo 3×5 pro číslice a čárku; každý řádek je 3 bity zleva doprava.
+fn glyph(c: char) -> [u8; 5] {
+    match c {
+        '0' => [0b111, 0b101, 0b101, 0b101, 0b111],
+        '1' => [0b010, 0b110, 0b010, 0b010, 0b111],
+        '2' => [0b111, 0b001, 0b111, 0b100, 0b111],
+        '3' => [0b111, 0b001, 0b111, 0b001, 0b111],
+        '4' => [0b101, 0b101, 0b111, 0b001, 0b001],
+        '5' => [0b111, 0b100, 0b111, 0b001, 0b111],
+        '6' => [0b111, 0b100, 0b111, 0b101, 0b111],
+        '7' => [0b111, 0b001, 0b001, 0b001, 0b001],
+        '8' => [0b111, 0b101, 0b111, 0b101, 0b111],
+        '9' => [0b111, 0b101, 0b111, 0b001, 0b111],
+        ',' => [0b000, 0b000, 0b000, 0b010, 0b100],
+        _ => [0; 5],
+    }
+}
+
+/// Bod (`x`, `y`) v mm leží v popisku souřadnic nejbližšího křížení vlevo nahoře:
+/// „x,y“ v cm od levého horního rohu plochy.
+fn in_label(x: f64, y: f64) -> bool {
+    let (cell_x, cell_y) = ((x / 100.0).floor(), (y / 100.0).floor());
+    let dx = (x - cell_x * 100.0 - LABEL_OFFSET_MM) / LABEL_DOT_MM;
+    let dy = (y - cell_y * 100.0 - LABEL_OFFSET_MM) / LABEL_DOT_MM;
+    if !(0.0..5.0).contains(&dy) || dx < 0.0 {
+        return false;
+    }
+    let text = format!("{},{}", cell_x as i64 * 10, cell_y as i64 * 10);
+    let (char_index, col) = ((dx / 4.0) as usize, (dx % 4.0) as u32);
+    let Some(c) = text.chars().nth(char_index) else {
+        return false;
+    };
+    col < 3 && glyph(c)[dy as usize] & (0b100 >> col) != 0
+}
 
 /// Nejvíc pixelů výstupu (zhruba 900 MB v paměti).
 const MAX_PIXELS: f64 = 300e6;
@@ -129,6 +173,9 @@ pub fn render(rects: &[RectMm], px_per_mm: f64) -> RgbImage {
             if inside && edge < FRAME_MM {
                 return Rgb(FRAME_COLORS[i % FRAME_COLORS.len()]);
             }
+        }
+        if in_label(x, y) {
+            return Rgb(LABEL_COLOR);
         }
         let dist = (x - cx).hypot(y - cy);
         if dist > 1.0 && near(dist, 50.0, 0.45) {
@@ -238,6 +285,28 @@ mod tests {
         let long = [rect(0.0, 0.0, 5e7, 0.05)];
         assert!(dimensions(&long, 10.5).is_err());
         assert_eq!(dimensions(&two(), 2.0).unwrap(), (400, 100));
+    }
+
+    #[test]
+    fn labels_mark_grid_crossings() {
+        // Křížení (100, 100) mm má popisek „10,10“ vpravo dole; první znak „1“ má horní
+        // řádek 010.
+        let img = render(&[rect(0.0, 0.0, 300.0, 200.0)], 2.0);
+        let at = |x: f64, y: f64| img.get_pixel((x * 2.0) as u32, (y * 2.0) as u32).0;
+        assert_eq!(
+            at(
+                100.0 + LABEL_OFFSET_MM + 1.5 * LABEL_DOT_MM,
+                100.0 + LABEL_OFFSET_MM + 0.5 * LABEL_DOT_MM
+            ),
+            LABEL_COLOR
+        );
+        assert_ne!(
+            at(
+                100.0 + LABEL_OFFSET_MM + 0.5 * LABEL_DOT_MM,
+                100.0 + LABEL_OFFSET_MM + 0.5 * LABEL_DOT_MM
+            ),
+            LABEL_COLOR
+        );
     }
 
     #[test]
