@@ -68,7 +68,12 @@ pub struct Display {
     pub identity: DisplayIdentity,
     pub name: String,
     pub builtin: bool,
+    /// Rozlišení aktuálního režimu v pixelech (do něj se řeže, spec 7.4).
     pub pixel_size: PixelSize,
+    /// Nativní rozlišení panelu v pixelech v zobrazené orientaci; `None`, když ho systém
+    /// neprozradí. Slouží k odhadu fyzické velikosti nezávisle na zvoleném režimu.
+    #[serde(default)]
+    pub native_pixels: Option<PixelSize>,
     pub frame: PointRect,
     pub rotation: Rotation,
     /// `None`, když monitor fyzickou velikost nehlásí.
@@ -237,6 +242,16 @@ mod tests {
         assert_eq!(Rotation::from_degrees(45.0), None);
     }
     #[test]
+    fn display_without_native_pixels_deserializes() {
+        let json = r#"{"system_id":2,"identity":{"vendor":1,"model":2,"serial":3},"name":"Dell",
+            "builtin":false,"pixel_size":{"width":1920,"height":1080},
+            "frame":{"x":0.0,"y":0.0,"width":1920.0,"height":1080.0},"rotation":"R0",
+            "physical_mm":null,"mirror_of":null}"#;
+        let d: Display = serde_json::from_str(json).unwrap();
+        assert_eq!(d.native_pixels, None);
+    }
+
+    #[test]
     fn display_roundtrips_through_json() {
         let d = Display {
             system_id: 1,
@@ -251,6 +266,7 @@ mod tests {
                 width: 3024,
                 height: 1964,
             },
+            native_pixels: None,
             frame: rect(1512.0, 982.0),
             rotation: Rotation::R0,
             physical_mm: Some(SizeMm {

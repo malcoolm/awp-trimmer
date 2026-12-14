@@ -20,8 +20,9 @@ use crate::size::display_size_mm;
 const SNAP_TOLERANCE_PT: f64 = 2.0;
 /// Největší smysluplná mezera mezi displeji; větší (i neplatná) se bere jako 0.
 const MAX_GAP_MM: f64 = 1000.0;
-/// Tolerance porovnání velikostí s uloženým rozložením.
-const SIZE_TOLERANCE_MM: f64 = 0.01;
+/// Relativní tolerance porovnání velikostí s uloženým rozložením: macOS hlásí v jiném
+/// režimu o zlomek procenta jinou fyzickou velikost téhož monitoru.
+const SIZE_TOLERANCE: f64 = 0.01;
 
 /// Obdélník v mm, x doprava, y dolů.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -95,7 +96,7 @@ fn same_members(setup: &Setup, layout: &PhysicalLayout) -> bool {
             .all(|(d, l)| d.member == l.member)
 }
 
-/// Velikosti displejů v mm odpovídají uloženému rozložení (tolerance 0,01 mm).
+/// Velikosti displejů v mm odpovídají uloženému rozložení (tolerance 1 %).
 fn same_sizes(
     setup: &Setup,
     layout: &PhysicalLayout,
@@ -103,8 +104,8 @@ fn same_sizes(
 ) -> bool {
     setup.displays.iter().zip(&layout.displays).all(|(d, l)| {
         let mm = display_size_mm(&d.display, diagonals.get(&d.member).copied());
-        (mm.width - l.rect.width).abs() < SIZE_TOLERANCE_MM
-            && (mm.height - l.rect.height).abs() < SIZE_TOLERANCE_MM
+        let similar = |a: f64, b: f64| (a - b).abs() <= SIZE_TOLERANCE * a.abs().max(b.abs());
+        similar(mm.width, l.rect.width) && similar(mm.height, l.rect.height)
     })
 }
 
@@ -593,6 +594,22 @@ mod tests {
         displays[0] = notebook((0.0, 0.0, 1800.0, 1169.0));
         let changed = Setup::from_displays(&displays);
         let (again, outcome) = layout_for(&changed, Some(&stored), 0.0, &none);
+        assert_eq!(outcome, LayoutOutcome::Reused);
+        assert_eq!(again, stored);
+    }
+
+    #[test]
+    fn slightly_different_reported_size_reuses_layout() {
+        // macOS hlásí v jiném režimu trochu jinou velikost (Dell 1280×720: 533×300 mm).
+        let none = BTreeMap::new();
+        let (stored, _) = layout_for(&verified_setup(), None, 0.0, &none);
+        let mut displays = verified_displays();
+        displays[2].physical_mm = Some(crate::display::SizeMm {
+            width: 532.984,
+            height: 299.803,
+        });
+        let (again, outcome) =
+            layout_for(&Setup::from_displays(&displays), Some(&stored), 0.0, &none);
         assert_eq!(outcome, LayoutOutcome::Reused);
         assert_eq!(again, stored);
     }

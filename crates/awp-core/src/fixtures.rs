@@ -39,6 +39,7 @@ pub fn display(
             width: px.0,
             height: px.1,
         },
+        native_pixels: None,
         frame: PointRect {
             x: frame.0,
             y: frame.1,

@@ -8,11 +8,12 @@ use awp_core::display::{
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::NSScreen;
+use objc2_core_foundation::{CFArray, CFBoolean, CFDictionary, CFRetained, CFString};
 use objc2_core_graphics::{
-    CGDirectDisplayID, CGDisplayBounds, CGDisplayCopyDisplayMode, CGDisplayIsBuiltin,
-    CGDisplayMirrorsDisplay, CGDisplayMode, CGDisplayModelNumber, CGDisplayRotation,
-    CGDisplayScreenSize, CGDisplaySerialNumber, CGDisplayVendorNumber, CGError,
-    CGGetOnlineDisplayList, kCGNullDirectDisplay,
+    CGDirectDisplayID, CGDisplayBounds, CGDisplayCopyAllDisplayModes, CGDisplayCopyDisplayMode,
+    CGDisplayIsBuiltin, CGDisplayMirrorsDisplay, CGDisplayMode, CGDisplayModelNumber,
+    CGDisplayRotation, CGDisplayScreenSize, CGDisplaySerialNumber, CGDisplayVendorNumber, CGError,
+    CGGetOnlineDisplayList, kCGDisplayShowDuplicateLowResolutionModes, kCGNullDirectDisplay,
 };
 use objc2_foundation::{NSNumber, NSString};
 
@@ -83,6 +84,7 @@ fn display(id: CGDirectDisplayID, name: String) -> Result<Display, MacError> {
         name,
         builtin: CGDisplayIsBuiltin(id),
         pixel_size: orient_pixels(raw_pixels, &frame),
+        native_pixels: native_pixels(id).map(|raw| orient_pixels(raw, &frame)),
         frame,
         rotation,
         physical_mm: physical_size(
@@ -94,6 +96,39 @@ fn display(id: CGDirectDisplayID, name: String) -> Result<Display, MacError> {
         ),
         mirror_of: (mirror != kCGNullDirectDisplay).then_some(mirror),
     })
+}
+
+/// Příznak nativního režimu panelu v `CGDisplayModeGetIOFlags` (`kDisplayModeNativeFlag`
+/// z IOKit `IOGraphicsTypes.h`).
+const DISPLAY_MODE_NATIVE_FLAG: u32 = 0x0200_0000;
+
+/// Nativní rozlišení panelu v pixelech (v orientaci panelu): režim s příznakem nativního
+/// režimu, jinak režim s nejvíc pixely. Vypisuje i HiDPI režimy, aby u Retiny byly vidět
+/// skutečné pixely panelu.
+fn native_pixels(id: CGDirectDisplayID) -> Option<PixelSize> {
+    // SAFETY: klíč je statická konstanta CoreGraphics platná po celou dobu běhu programu.
+    let key: &CFString = unsafe { kCGDisplayShowDuplicateLowResolutionModes };
+    let options: CFRetained<CFDictionary<CFString, CFBoolean>> =
+        CFDictionary::from_slices(&[key], &[CFBoolean::new(true)]);
+    // SAFETY: `options` je slovník CFString → CFBoolean, jak funkce očekává.
+    let modes = unsafe { CGDisplayCopyAllDisplayModes(id, Some(options.as_opaque())) }?;
+    // SAFETY: CGDisplayCopyAllDisplayModes vrací pole objektů CGDisplayMode.
+    let modes: &CFArray<CGDisplayMode> = unsafe { modes.cast_unchecked() };
+    let size = |mode: &CGDisplayMode| PixelSize {
+        width: u32::try_from(CGDisplayMode::pixel_width(Some(mode))).unwrap_or(0),
+        height: u32::try_from(CGDisplayMode::pixel_height(Some(mode))).unwrap_or(0),
+    };
+    let all: Vec<_> = modes.iter().collect();
+    all.iter()
+        .find(|mode| CGDisplayMode::io_flags(Some(mode)) & DISPLAY_MODE_NATIVE_FLAG != 0)
+        .or_else(|| {
+            all.iter().max_by_key(|mode| {
+                let s = size(mode);
+                u64::from(s.width) * u64::from(s.height)
+            })
+        })
+        .map(|mode| size(mode))
+        .filter(|s| s.width > 0 && s.height > 0)
 }
 
 /// Systémové číslo displeje obrazovky (`NSScreenNumber` v `deviceDescription`).
@@ -140,6 +175,7 @@ mod tests {
                 width: 1920,
                 height: 1080,
             },
+            native_pixels: None,
             frame,
             rotation: Rotation::R0,
             physical_mm: None,

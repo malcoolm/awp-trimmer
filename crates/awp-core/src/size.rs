@@ -17,8 +17,10 @@ const MAX_ASPECT_DEVIATION: f64 = 0.1;
 /// Fyzická velikost displeje v mm v zobrazené orientaci. `diagonal_in` (úhlopříčka
 /// zadaná uživatelem, platí jen v rozsahu 7–100") má přednost; jinak hlášená velikost, když dává smysl; jinak odhad.
 pub fn display_size_mm(display: &Display, diagonal_in: Option<f64>) -> SizeMm {
-    let px_w = f64::from(display.pixel_size.width);
-    let px_h = f64::from(display.pixel_size.height);
+    // Nativní pixely panelu, aby odhad ani kontrola poměru stran nezávisely na režimu.
+    let px = display.native_pixels.unwrap_or(display.pixel_size);
+    let px_w = f64::from(px.width);
+    let px_h = f64::from(px.height);
     let px_diagonal = px_w.hypot(px_h);
 
     if let Some(diagonal) = diagonal_in.filter(|d| (MIN_DIAGONAL_IN..=MAX_DIAGONAL_IN).contains(d))
@@ -82,6 +84,7 @@ mod tests {
                 width: px_w,
                 height: px_h,
             },
+            native_pixels: None,
             frame: PointRect {
                 x: 0.0,
                 y: 0.0,
@@ -150,6 +153,26 @@ mod tests {
         let d = ext(1920, 1080, Some((530.087, 301.451)), false);
         assert_mm(display_size_mm(&d, Some(1e308)), 530.087, 301.451);
         assert_mm(display_size_mm(&d, Some(3.0)), 530.087, 301.451);
+    }
+
+    #[test]
+    fn estimate_uses_native_pixels() {
+        let mut d = ext(1920, 1080, None, false);
+        d.native_pixels = Some(PixelSize {
+            width: 2560,
+            height: 1440,
+        });
+        assert_mm(display_size_mm(&d, None), 591.127, 332.509);
+    }
+
+    #[test]
+    fn aspect_check_uses_native_pixels() {
+        let mut d = ext(1280, 1024, Some((530.087, 301.451)), false);
+        d.native_pixels = Some(PixelSize {
+            width: 1920,
+            height: 1080,
+        });
+        assert_mm(display_size_mm(&d, None), 530.087, 301.451);
     }
 
     #[test]
