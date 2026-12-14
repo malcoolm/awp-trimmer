@@ -86,8 +86,8 @@ aktuální sestavy.
   v menu. Okno, pokud je otevřené, dostane událost a seznam si znovu načte.
 - Odpočet běží ve vlákně, které čeká vždy jen na jednu událost (`sleep` + číslo generace,
   žádné dotazování); výsledek se vrací do hlavního vlákna přes `run_on_main_thread`, takže
-  AppKit se volá jen v hlavním vlákně. V klidu aplikace nic nedělá. Mechanismus je samostatná část, kterou v #10 rozšíří
-  nastavení pozadí.
+  AppKit se volá jen v hlavním vlákně. V klidu aplikace nic nedělá. Mechanismus je
+  samostatná část, kterou v #10 rozšíří nastavení pozadí.
 - Chyba při čtení displejů: název v menu „Sestavu nejde zjistit“, chyba do logu (stderr),
   aplikace běží dál.
 
