@@ -84,8 +84,9 @@ aktuální sestavy.
   a `Woke` spustí odložené přečtení sestavy: každá další událost odpočet posune, po 2 s bez
   události se displeje přečtou (`awp_macos::displays`), sestaví `Setup` a přepíše se název
   v menu. Okno, pokud je otevřené, dostane událost a seznam si znovu načte.
-- Odpočet běží v hlavním vlákně (časovač smyčky událostí, ne další vlákno s dotazováním).
-  V klidu aplikace nic nedělá. Mechanismus je samostatná část, kterou v #10 rozšíří
+- Odpočet běží ve vlákně, které čeká vždy jen na jednu událost (`sleep` + číslo generace,
+  žádné dotazování); výsledek se vrací do hlavního vlákna přes `run_on_main_thread`, takže
+  AppKit se volá jen v hlavním vlákně. V klidu aplikace nic nedělá. Mechanismus je samostatná část, kterou v #10 rozšíří
   nastavení pozadí.
 - Chyba při čtení displejů: název v menu „Sestavu nejde zjistit“, chyba do logu (stderr),
   aplikace běží dál.
@@ -119,6 +120,6 @@ aktuální sestavy.
 
 - Přesné verze a feature flagy Tauri a Leptos, případné doplnění `deny.toml`.
 - Jak zajistit `crates/ui/dist` při kontrolách (sestavit Trunkem, nebo prázdný adresář).
-- Časovač pro odpočet ustálení (např. `tauri::async_runtime` s návratem do hlavního vlákna
-  přes `run_on_main_thread`, nebo časovač smyčky událostí v `awp-macos`).
+- Časovač pro odpočet ustálení: rozhodnuto v plánu – vlákno + číslo generace s návratem do
+  hlavního vlákna přes `run_on_main_thread`.
 - Vzhled ikony v liště (prostý návrh, PNG šablona).

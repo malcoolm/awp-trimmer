@@ -73,7 +73,7 @@ fn check_steps(macos: bool) -> Vec<Step> {
     // zároveň se tím ověří, že UI jde přeložit pro WASM.
     let trunk = Step {
         program: "trunk",
-        args: vec!["build"],
+        args: vec!["build", "--locked"],
         dir: "crates/ui",
     };
     let clippy_wasm = cargo(&[
@@ -101,7 +101,7 @@ fn dev_steps() -> Vec<Step> {
     vec![
         Step {
             program: "trunk",
-            args: vec!["build"],
+            args: vec!["build", "--locked"],
             dir: "crates/ui",
         },
         Step {
@@ -182,7 +182,7 @@ mod tests {
         let (clippy, deny, test) = spolecne_kroky();
         let trunk = Step {
             program: "trunk",
-            args: vec!["build"],
+            args: vec!["build", "--locked"],
             dir: "crates/ui",
         };
         let clippy_wasm = cargo(&[
@@ -206,7 +206,7 @@ mod tests {
     fn dev_steps_build_ui_then_run() {
         let trunk = Step {
             program: "trunk",
-            args: vec!["build"],
+            args: vec!["build", "--locked"],
             dir: "crates/ui",
         };
         assert_eq!(

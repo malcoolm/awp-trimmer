@@ -15,10 +15,9 @@ use tray::create_tray;
 
 /// Spustí aplikaci: bez ikony v Docku, s ikonou v liště; zavření okna ho jen skryje.
 pub fn run() {
-    let result = tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![current::aktualni_sestava])
         .setup(|app| {
-            app.set_activation_policy(ActivationPolicy::Accessory);
             let mtm = MainThreadMarker::new().expect("setup běží v hlavním vlákně");
             // Hlídat se začíná před prvním čtením, aby se neztratila změna mezi nimi.
             // `refresh` běží jen přes `run_on_main_thread`, tedy až po návratu ze `setup`
@@ -37,8 +36,13 @@ pub fn run() {
                     eprintln!("skrytí okna selhalo: {e}");
                 }
             }
-        })
-        .run(tauri::generate_context!());
+        });
+    // Zásada „Accessory“ se musí nastavit před spuštěním smyčky: tao při startu nejdřív
+    // použije výchozí „Regular“ (ikona v Docku, převzetí fokusu), a to před voláním `setup`.
+    let result = builder.build(tauri::generate_context!()).map(|mut app| {
+        app.set_activation_policy(ActivationPolicy::Accessory);
+        app.run(|_, _| {});
+    });
     if let Err(e) = result {
         eprintln!("AWP Trimmer selhal: {e}");
         std::process::exit(1);

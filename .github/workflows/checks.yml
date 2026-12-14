@@ -1,7 +1,8 @@
 name: Kontroly
 
-# Brána: clippy, cargo deny, testy – totéž co `cargo xtask check`. Na Linuxu se awp-macos
-# přeloží jako prázdná crate; plnou kontrolu na macOS dělá os-checks.yml.
+# Brána: clippy, cargo deny, testy – totéž co `cargo xtask check`. Na Linuxu se awp-macos,
+# crates/app a crates/ui přeloží jako prázdné crate; na macOS `cargo xtask check` navíc
+# spouští `trunk build` a clippy pro wasm (to dělá os-checks.yml).
 on:
   workflow_call:
     inputs:
