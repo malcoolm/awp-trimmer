@@ -2,3 +2,5 @@
 .DS_Store
 /.superpowers
 /crates/ui/dist/
+# Schémata oprávnění, která generuje tauri-build.
+/crates/app/gen/

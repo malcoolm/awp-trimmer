@@ -1,4 +1,4 @@
-//! Vývojové úlohy: `cargo xtask check`, `cargo xtask testovaci-obrazec`.
+//! Vývojové úlohy: `cargo xtask check`, `cargo xtask dev`, `cargo xtask testovaci-obrazec`.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -18,6 +18,8 @@ struct Cli {
 enum Cmd {
     /// Kontroly před commitem a v CI: clippy, cargo deny, testy.
     Check,
+    /// Spustí aplikaci: Trunk sestaví UI, pak cargo run.
+    Dev,
     /// Kontrolní obrazec pro rozložení ze stdin (`awp-probe layout | cargo xtask
     /// testovaci-obrazec obrazec.png`).
     TestovaciObrazec {
@@ -32,11 +34,12 @@ enum Cmd {
 fn main() -> Result<()> {
     match Cli::parse().cmd {
         Cmd::Check => check(),
+        Cmd::Dev => dev(),
         Cmd::TestovaciObrazec { vystup, px_na_mm } => obrazec::run(&vystup, px_na_mm),
     }
 }
 
-/// Jeden krok kontrol: program, argumenty a podadresář kořene, kde se spustí (`""` = kořen).
+/// Jeden krok úlohy: program, argumenty a podadresář kořene, kde se spustí (`""` = kořen).
 #[derive(Debug, PartialEq)]
 struct Step {
     program: &'static str,
@@ -88,7 +91,37 @@ fn check_steps(macos: bool) -> Vec<Step> {
 }
 
 fn check() -> Result<()> {
-    for step in check_steps(cfg!(target_os = "macos")) {
+    run_steps(check_steps(cfg!(target_os = "macos")), "kontrola selhala")?;
+    println!("všechny kontroly prošly");
+    Ok(())
+}
+
+/// Kroky spuštění aplikace: UI (`crates/ui/dist`), které aplikace vkládá, pak aplikace.
+fn dev_steps() -> Vec<Step> {
+    vec![
+        Step {
+            program: "trunk",
+            args: vec!["build"],
+            dir: "crates/ui",
+        },
+        Step {
+            program: "cargo",
+            args: vec!["run", "-p", "awp-trimmer"],
+            dir: "",
+        },
+    ]
+}
+
+fn dev() -> Result<()> {
+    if !cfg!(target_os = "macos") {
+        bail!("cargo xtask dev je jen pro macOS");
+    }
+    run_steps(dev_steps(), "krok selhal")
+}
+
+/// Spustí kroky po řadě; první neúspěšný ukončí úlohu chybou `{failure}: {příkaz}`.
+fn run_steps(steps: Vec<Step>, failure: &str) -> Result<()> {
+    for step in steps {
         let cmd = format!("{} {}", step.program, step.args.join(" "));
         println!("▶ {cmd}");
         let status = Command::new(step.program)
@@ -97,10 +130,9 @@ fn check() -> Result<()> {
             .status()
             .with_context(|| format!("spuštění {cmd}"))?;
         if !status.success() {
-            bail!("kontrola selhala: {cmd}");
+            bail!("{failure}: {cmd}");
         }
     }
-    println!("všechny kontroly prošly");
     Ok(())
 }
 
@@ -167,6 +199,19 @@ mod tests {
         assert_eq!(
             check_steps(true),
             vec![trunk, clippy, clippy_wasm, deny, test]
+        );
+    }
+
+    #[test]
+    fn dev_steps_build_ui_then_run() {
+        let trunk = Step {
+            program: "trunk",
+            args: vec!["build"],
+            dir: "crates/ui",
+        };
+        assert_eq!(
+            dev_steps(),
+            vec![trunk, cargo(&["run", "-p", "awp-trimmer"])]
         );
     }
 }

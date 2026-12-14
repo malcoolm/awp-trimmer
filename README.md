@@ -15,6 +15,16 @@ cargo xtask check                                       # clippy, cargo deny, te
 cargo run -p awp-macos --example awp-probe -- list      # displeje, jak je vidí aplikace
 ```
 
+### Spuštění aplikace při vývoji
+
+```
+cargo xtask dev     # Trunk sestaví UI (crates/ui/dist), pak cargo run -p awp-trimmer
+```
+
+Potřeba je navíc [Trunk](https://trunkrs.dev) (`cargo install trunk`) a cíl WASM
+(`rustup target add wasm32-unknown-unknown`). Aplikace běží jen v liště (ikona v Docku
+není); zavření okna ji neukončí, ukončuje se z menu v liště.
+
 - Proces vývoje: [`docs/proces.md`](docs/proces.md)
 - Návrh: [`docs/superpowers/specs/2026-12-11-awp-trimmer-design.md`](docs/superpowers/specs/2026-12-11-awp-trimmer-design.md)
 - Ověření na sestavě: [`docs/testing-sestavy.md`](docs/testing-sestavy.md)

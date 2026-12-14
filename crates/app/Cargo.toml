@@ -1,0 +1,24 @@
+[package]
+name = "awp-trimmer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "awp-trimmer"
+path = "src/main.rs"
+
+# Aplikace je jen pro macOS; jinde je to prázdná binárka (aby šel `cargo clippy/test
+# --workspace` na Linuxu a Windows bez Tauri a jeho systémových knihoven).
+[target.'cfg(target_os = "macos")'.dependencies]
+tauri = { version = "2.13", features = ["tray-icon", "image-png"] }
+awp-core = { path = "../awp-core" }
+awp-macos = { path = "../awp-macos" }
+serde.workspace = true
+
+[target.'cfg(target_os = "macos")'.build-dependencies]
+tauri-build = "2"
+
+[lints]
+workspace = true
