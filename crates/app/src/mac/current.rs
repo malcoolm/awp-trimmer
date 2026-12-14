@@ -8,9 +8,10 @@ use tauri::State;
 /// Poslední přečtená sestava (nebo text chyby), sdílená mezi menu a příkazem pro UI.
 pub struct CurrentSetup(pub Mutex<Result<SetupView, String>>);
 
-/// Text neaktivní položky menu: název sestavy, nebo „Sestavu nejde zjistit“.
+/// Text neaktivní položky menu: název sestavy (s upozorněním, když pozadí nejde nastavit), nebo „Sestavu nejde zjistit“.
 pub fn menu_label(current: &Result<SetupView, String>) -> String {
     match current {
+        Ok(view) if view.problem.is_some() => format!("{} – pozadí nejde nastavit", view.name),
         Ok(view) => view.name.clone(),
         Err(_) => "Sestavu nejde zjistit".to_string(),
     }
@@ -40,6 +41,7 @@ mod tests {
             name: name.to_string(),
             displays: Vec::new(),
             known: false,
+            problem: None,
         }
     }
 
@@ -58,6 +60,15 @@ mod tests {
     fn menu_label_for_setup() {
         let name = "2× DELL P2419H + Vestavěný displej";
         assert_eq!(menu_label(&Ok(view(name))), name);
+    }
+
+    #[test]
+    fn menu_label_with_problem() {
+        let broken = SetupView {
+            problem: Some("rozlišení nesedí".to_string()),
+            ..view("A")
+        };
+        assert_eq!(menu_label(&Ok(broken)), "A – pozadí nejde nastavit");
     }
 
     #[test]

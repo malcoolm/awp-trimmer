@@ -50,7 +50,7 @@ pub fn start(app: &AppHandle, mtm: MainThreadMarker) {
 
 /// Přečte sestavu, nastaví její uložené řezy, uloží ji do stavu, obnoví menu a oznámí změnu
 /// oknu.
-fn refresh(app: &AppHandle, mtm: MainThreadMarker) {
+pub(super) fn refresh(app: &AppHandle, mtm: MainThreadMarker) {
     let current = sync(mtm, app.state::<AppStore>().0.as_ref());
     app.state::<TrayMenu>().show(&current);
     *app.state::<CurrentSetup>()

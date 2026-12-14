@@ -28,12 +28,19 @@ pub fn App() -> impl IntoView {
 fn Sestava(sestava: SetupView) -> impl IntoView {
     view! {
         <h1>{sestava.name}</h1>
+        {sestava
+            .problem
+            .map(|text| {
+                view! { <p class="chyba">{format!("Pozadí nejde nastavit: {text}")}</p> }
+            })}
         {(!sestava.known)
             .then(|| {
                 view! {
                     <p class="napoveda">
                         "Pro tuto sestavu zatím nejsou řezy. Nakrájej obrázek příkazem "
-                        <code>"awp-probe slice <obrázek>"</code> "."
+                        <code>
+                            "cargo run -p awp-macos --release --example awp-probe -- slice <obrázek>"
+                        </code> "."
                     </p>
                 }
             })}

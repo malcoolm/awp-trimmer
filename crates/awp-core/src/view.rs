@@ -28,6 +28,8 @@ pub struct SetupView {
     pub displays: Vec<DisplayView>,
     /// Zda je sestava známá (má uložené řezy); `setup_view` vrací `false`, vyplní aplikace.
     pub known: bool,
+    /// Proč pozadí sestavy nejde nastavit; `setup_view` vrací `None`, vyplní aplikace.
+    pub problem: Option<String>,
 }
 
 /// Název displeje pro zobrazení: oříznutý, prázdný se nahradí „Neznámý monitor“.
@@ -85,6 +87,7 @@ pub fn setup_view(setup: &Setup) -> SetupView {
             })
             .collect(),
         known: false,
+        problem: None,
     }
 }
 
@@ -167,6 +170,7 @@ mod tests {
         let setup = verified_setup();
         let view = setup_view(&setup);
         assert!(!view.known);
+        assert_eq!(view.problem, None);
         assert_eq!(view.displays.len(), 3);
         for (v, d) in view.displays.iter().zip(&setup.displays) {
             assert_eq!(v.builtin, d.display.builtin);

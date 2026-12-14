@@ -97,6 +97,10 @@ pub fn sync(mtm: MainThreadMarker, store: Option<&Store>) -> Result<SetupView, S
         Applied::Unreadable(_) | Applied::Failed(_) => {}
     }
     view.known = applied.known();
+    view.problem = match applied {
+        Applied::Failed(text) => Some(text),
+        _ => None,
+    };
     Ok(view)
 }
 

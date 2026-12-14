@@ -6,7 +6,10 @@ use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{App, AppHandle, Manager, Wry, include_image};
 
+use awp_macos::MainThreadMarker;
+
 use super::current::{menu_label, offer_new_setup};
+use super::watch::refresh;
 
 /// Id položky „Nová sestava – nastavit“.
 const NEW_SETUP_ID: &str = "nastavit";
@@ -80,7 +83,16 @@ pub fn create_tray(app: &App, current: &Result<SetupView, String>) -> tauri::Res
 
 fn on_menu_event(app: &AppHandle, event: MenuEvent) {
     match event.id().as_ref() {
-        "otevrit" | NEW_SETUP_ID => open_window(app),
+        "otevrit" | NEW_SETUP_ID => {
+            // Na pokyn uživatele (ne pravidelným dotazováním) se sestava přečte znovu, aby
+            // menu i okno nebyly zastaralé třeba po `awp-probe slice` za běhu aplikace.
+            // Události menu chodí v hlavním vlákně.
+            match MainThreadMarker::new() {
+                Some(mtm) => refresh(app, mtm),
+                None => eprintln!("událost menu nepřišla v hlavním vlákně, sestava se neobnoví"),
+            }
+            open_window(app);
+        }
         "ukoncit" => app.exit(0),
         _ => {}
     }
