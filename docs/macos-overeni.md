@@ -10,6 +10,10 @@ Nástroj: `cargo run -p awp-macos --example awp-probe -- <příkaz>` (dál jen `
   jde pozadí vrátit v Nastavení → Tapeta)
 - `awp-probe set <system_id> <obrázek>` – pozadí jednoho displeje
 - `awp-probe watch` – vypisuje události s časem (UTC), ukončení Ctrl+C
+- `awp-probe slice <obrázek> [--mezera <mm>]` – nakrájí obrázek pro aktuální sestavu
+  s výchozím výřezem a nastaví řezy (zrcadlené displeje jeden řez); řezy v
+  `~/Library/Caches/awp-trimmer/probe/`, ponechají se dva poslední běhy. Velké obrázky
+  s `cargo run --release …`.
 - `awp-probe setup` – sestava aktuálních displejů (zrcadlené sloučené) a její identita jako JSON
 - `awp-probe layout [--mezera <mm>]` – fyzické rozložení aktuální sestavy v mm a sousedství jako JSON
 
