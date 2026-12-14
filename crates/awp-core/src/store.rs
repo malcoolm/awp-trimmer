@@ -72,6 +72,8 @@ pub enum StoreError {
     UnsupportedVersion(u32),
     #[error("sestava nemá řez pro displej {0}")]
     MissingSlice(String),
+    #[error("neplatná cesta k řezu: {0}")]
+    InvalidPath(String),
     #[error("soubor řezu neexistuje: {0}")]
     MissingFile(PathBuf),
     #[error("řez {file} má rozlišení {actual:?}, displej má {expected:?}")]
@@ -157,14 +159,20 @@ impl Store {
     }
 
     /// Absolutní cesta k souboru zadanému relativně k úložišti (segmenty oddělené `/`).
+    /// Očekává cestu vzniklou ze `slice_file`; cizí cesty ověřuje `assignments`.
     pub fn absolute(&self, file: &str) -> PathBuf {
         file.split('/')
             .fold(self.root.clone(), |path, segment| path.join(segment))
     }
 
+    /// Adresář řezů sestavy: `<úložiště>/rendered/<klíč>`.
+    fn setup_dir(&self, id: &SetupId) -> PathBuf {
+        self.root.join("rendered").join(setup_key(id))
+    }
+
     /// Vytvoří (je-li třeba) adresář řezů sestavy a vrátí jeho cestu.
     pub fn ensure_setup_dir(&self, id: &SetupId) -> Result<PathBuf, StoreError> {
-        let dir = self.root.join("rendered").join(setup_key(id));
+        let dir = self.setup_dir(id);
         std::fs::create_dir_all(&dir).map_err(|e| io_error(dir.clone(), &e))?;
         Ok(dir)
     }
@@ -173,7 +181,7 @@ impl Store {
     /// předchozí generace, na kterou můžou odkazovat plochy, kam se ještě nepřepnulo).
     /// Soubory, které nejsou `<běh>-<cokoli>.png`, nechá. Chyby jen vypíše na stderr.
     pub fn prune(&self, id: &SetupId, keep_run: u128) {
-        let dir = self.root.join("rendered").join(setup_key(id));
+        let dir = self.setup_dir(id);
         let run_of = |p: &Path| -> Option<u128> {
             if p.extension()? != "png" {
                 return None;
@@ -222,6 +230,9 @@ impl Store {
                     .iter()
                     .find(|s| s.member == sd.member)
                     .ok_or_else(|| StoreError::MissingSlice(sd.display.name.clone()))?;
+                if !is_plain_relative(&slice.file) {
+                    return Err(StoreError::InvalidPath(slice.file.clone()));
+                }
                 let path = self.absolute(&slice.file);
                 if !path.is_file() {
                     return Err(StoreError::MissingFile(path));
@@ -240,6 +251,13 @@ impl Store {
             })
             .collect()
     }
+}
+
+/// Cesta bez prázdných, `.` a `..` segmentů a bez `:` a `\\` (žádný únik z úložiště).
+fn is_plain_relative(file: &str) -> bool {
+    file.split('/').all(|segment| {
+        !segment.is_empty() && segment != "." && segment != ".." && !segment.contains([':', '\\'])
+    })
 }
 
 /// Zapíše soubor a před návratem ho synchronizuje na disk.
@@ -520,5 +538,52 @@ mod tests {
         let result = store.assignments(&setup, &stored).unwrap();
         assert_eq!(result.len(), 1);
         assert_eq!(result[0].system_id, 3);
+    }
+
+    #[test]
+    fn prune_ignores_foreign_png() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let id = fixtures::verified_setup().id();
+        let sd = store.ensure_setup_dir(&id).unwrap();
+        std::fs::write(sd.join("abc-0.png"), b"x").unwrap();
+        std::fs::write(sd.join("100-0.png"), b"x").unwrap();
+        store.prune(&id, 300);
+        assert!(sd.join("abc-0.png").exists());
+    }
+
+    #[test]
+    fn prune_keeps_newer_run_as_previous() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let id = fixtures::verified_setup().id();
+        let sd = store.ensure_setup_dir(&id).unwrap();
+        for run in [100, 200, 300] {
+            std::fs::write(sd.join(format!("{run}-0.png")), b"x").unwrap();
+        }
+        store.prune(&id, 200);
+        assert!(!sd.join("100-0.png").exists());
+        assert!(sd.join("200-0.png").exists());
+        assert!(sd.join("300-0.png").exists());
+    }
+
+    #[test]
+    fn invalid_path_is_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let setup = fixtures::verified_setup();
+        for bad in [
+            "../mimo.png",
+            "C:/x.png",
+            "",
+            "a//b.png",
+            "./a.png",
+            "a\\b.png",
+        ] {
+            let mut stored = slices_for(&store, &setup, 500);
+            stored.slices[0].file = bad.to_string();
+            let err = store.assignments(&setup, &stored).unwrap_err();
+            assert!(matches!(err, StoreError::InvalidPath(_)), "{bad}");
+        }
     }
 }
