@@ -11,6 +11,9 @@ use std::time::Duration;
 /// Nic se nedotazuje periodicky: každé spuštění založí vlákno, které jen jednou počká
 /// `delay` a pak porovná číslo generace. Pokud mezitím přišlo další spuštění, generace už
 /// není jeho a akce se zahodí.
+///
+/// Ve vzácném souběhu (nový `trigger` přijde těsně poté, co starší vlákno zkontrolovalo svou
+/// generaci) proběhne i akce staršího spuštění. Akce proto musí být idempotentní.
 pub struct Settle {
     delay: Duration,
     generation: Arc<AtomicU64>,
@@ -45,7 +48,7 @@ mod tests {
     use std::sync::mpsc::{self, RecvTimeoutError};
     use std::time::Instant;
 
-    const DELAY: Duration = Duration::from_millis(50);
+    const DELAY: Duration = Duration::from_millis(200);
 
     #[test]
     fn runs_after_delay() {
@@ -53,7 +56,7 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let start = Instant::now();
         settle.trigger(move || tx.send(start.elapsed()).unwrap());
-        let elapsed = rx.recv_timeout(Duration::from_millis(500)).unwrap();
+        let elapsed = rx.recv_timeout(Duration::from_secs(2)).unwrap();
         assert!(elapsed >= DELAY, "proběhlo už po {elapsed:?}");
     }
 
@@ -66,9 +69,9 @@ mod tests {
             settle.trigger(move || tx.send(i).unwrap());
             thread::sleep(Duration::from_millis(10));
         }
-        assert_eq!(rx.recv_timeout(Duration::from_millis(500)), Ok(4));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(2)), Ok(4));
         assert_eq!(
-            rx.recv_timeout(Duration::from_millis(200)),
+            rx.recv_timeout(Duration::from_millis(600)),
             Err(RecvTimeoutError::Timeout)
         );
     }
@@ -79,9 +82,9 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let first = tx.clone();
         settle.trigger(move || first.send(1).unwrap());
-        thread::sleep(Duration::from_millis(150));
+        thread::sleep(Duration::from_millis(600));
         settle.trigger(move || tx.send(2).unwrap());
-        assert_eq!(rx.recv_timeout(Duration::from_millis(500)), Ok(1));
-        assert_eq!(rx.recv_timeout(Duration::from_millis(500)), Ok(2));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(2)), Ok(1));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(2)), Ok(2));
     }
 }

@@ -20,11 +20,14 @@ pub fn run() {
         .setup(|app| {
             app.set_activation_policy(ActivationPolicy::Accessory);
             let mtm = MainThreadMarker::new().expect("setup běží v hlavním vlákně");
+            // Hlídat se začíná před prvním čtením, aby se neztratila změna mezi nimi.
+            // `refresh` běží jen přes `run_on_main_thread`, tedy až po návratu ze `setup`
+            // (to běží v hlavním vlákně), kdy už jsou `CurrentSetup` i `SetupMenuItem` ve stavu.
+            watch::start(app.handle(), mtm);
             let current = read_current(mtm);
             let item = create_tray(app, &menu_label(&current))?;
             app.manage(CurrentSetup(Mutex::new(current)));
             app.manage(item);
-            watch::start(app.handle(), mtm);
             Ok(())
         })
         .on_window_event(|window, event| {
