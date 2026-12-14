@@ -8,3 +8,4 @@ mod fixtures;
 pub mod layout;
 pub mod setup;
 pub mod size;
+pub mod slice;
