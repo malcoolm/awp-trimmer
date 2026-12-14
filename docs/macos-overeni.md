@@ -10,6 +10,7 @@ Nástroj: `cargo run -p awp-macos --example awp-probe -- <příkaz>` (dál jen `
   jde pozadí vrátit v Nastavení → Tapeta)
 - `awp-probe set <system_id> <obrázek>` – pozadí jednoho displeje
 - `awp-probe watch` – vypisuje události s časem (UTC), ukončení Ctrl+C
+- `awp-probe setup` – sestava aktuálních displejů (zrcadlené sloučené) a její identita jako JSON
 
 ## Body ověření
 
@@ -43,6 +44,12 @@ nastavení s novým názvem souboru.
 | 16 | Opakovat bod 7 (zavřít a otevřít notebook) několikrát s pozadím nastaveným jen na jednu plochu | Ztratí se pozadí někdy? (v bodě 7 jednou ano) | 3× zavřeno a otevřeno, pozadí nastavené jen na aktuální plochu (notebook fialová, levý Dell oranžová, pravý Dell tyrkysová). Při každém zavření pravý Dell (se zavřeným notebookem hlavní displej) přepnul na Batmana, tedy pozadí, které měl ráno se zavřeným notebookem; levý Dell zůstal oranžový. Po každém otevření se tyrkysová vrátila, `current` hlásil zase původní tři soubory. Události jako v bodě 7. Pravděpodobně si macOS pamatuje pozadí hlavního displeje (nebo jeho ploch) zvlášť pro sestavu se zavřeným notebookem; to vysvětluje i ztrátu v bodě 7. | Každá sestava má u macOS vlastní pozadí a návrat do sestavy je obnoví. Aplikace po ustálení nastaví pozadí známé sestavy (spec 7.6); u neznámé sestavy (např. jen monitory bez notebooku) zůstane pozadí, které si pamatuje macOS. |
 | 17 | Vypnout „Monitory mají samostatné plochy“ (Nastavení → Plocha a Dock, vyžaduje odhlášení), `set` na každý displej, přepnout plochu | Chová se `set` a `SpaceChanged` stejně jako se samostatnými plochami? | Neověřováno: vyžaduje odhlášení a jde o málo používané nastavení (rozhodnutí uživatele 2026-12-14). | Riziko přijato; ověří se, až by na to někdo narazil. |
 | 18 | S připojenými monitory při běžícím `watch` uspat a probudit Mac | Události jako v bodě 8, pozadí na všech displejích zůstane | Uspáno přes  → Spánek na 15 s. Při usnutí žádná událost. Po probuzení během 1,2 s: 3× `DisplaysChanged`, za 64 ms 3× `DisplaysChanged`, `Woke`, `SpaceChanged` + 2× `DisplaysChanged`, `SpaceChanged` + 3× `DisplaysChanged`. Stejná dávka přišla i po dřívějším probuzení ze zamčené obrazovky. Všechna tři pozadí zůstala, `current` beze změny. | Dávka po probuzení trvá do 1,2 s, 2 s ustálení (spec 7.6) stačí. Pozadí probuzení přežije, nastavení po ustálení zůstává pojistkou. |
+
+## Sestava (story #3)
+
+| # | Postup | Očekávání | Skutečnost | Dopad na návrh |
+|---|---|---|---|---|
+| 19 | `awp-probe setup` na výchozí sestavě (notebook + 2 Delly), pak: zavřít notebook; otevřít; odpojit a připojit Dell; zrcadlit Delly oběma směry; otočit Dell a vrátit | Stejné monitory = stejná identita; zavřený notebook, zrcadlení a otočení = jiná; směr zrcadlení identitu nemění | Výchozí: 3 členové. Zavřený notebook: 2 displeje, identita jiná. Po otevření i po odpojení a připojení Dellu stejná jako výchozí. Zrcadlení: 2 členové, dellí skupina se 2 identitami (za skupinu vystupuje displej, který nic nezrcadlí); identita jiná než výchozí, ale stejná pro oba směry zrcadlení. Otočený Dell (R90): jiná; po návratu na 0° stejná jako výchozí. Otočení opět rozhodilo uspořádání monitorů (viz bod 15). | Identita sestavy (spec 7.3) se chová podle návrhu. |
 
 ## Shrnutí dopadů
 

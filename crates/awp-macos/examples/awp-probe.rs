@@ -25,6 +25,8 @@ mod probe {
         Current,
         /// Vypisuje systémové události (změna displejů, přepnutí plochy, probuzení).
         Watch,
+        /// Vypíše sestavu aktuálních displejů (zrcadlené sloučené) a její identitu jako JSON.
+        Setup,
     }
 
     pub fn run() -> Result<(), Box<dyn std::error::Error>> {
@@ -49,6 +51,22 @@ mod probe {
                     };
                     println!("{} {}: {path}", d.system_id, d.name);
                 }
+            }
+            Cmd::Setup => {
+                let setup = awp_core::setup::Setup::from_displays(&awp_macos::displays(mtm)?);
+                let displays: Vec<_> = setup
+                    .displays
+                    .iter()
+                    .map(|d| {
+                        serde_json::json!({
+                            "system_id": d.display.system_id,
+                            "name": d.display.name,
+                            "member": d.member,
+                        })
+                    })
+                    .collect();
+                let out = serde_json::json!({ "id": setup.id(), "displays": displays });
+                println!("{}", serde_json::to_string_pretty(&out)?);
             }
             Cmd::Watch => {
                 println!("hlídám události (čas UTC), ukončení Ctrl+C");
