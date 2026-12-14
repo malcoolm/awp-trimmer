@@ -24,9 +24,26 @@ Nástroj: `cargo run -p awp-macos --example awp-probe -- <příkaz>` (dál jen `
 | 7 | Při běžícím `watch` zavřít a otevřít notebook | Kolik `DisplaysChanged` přijde a za jak dlouho od první do poslední (podklad pro 2 s ustálení, spec 7.6) | Dvakrát zavřeno a otevřeno. Zavření: 3× `DisplaysChanged` během 1 ms. Otevření: `SpaceChanged` a za 7–9 ms 3× `DisplaysChanged` během 1 ms. Žádné další události ani po desítkách sekund. Pozadí: poprvé se pravý Dell vrátil z oranžové (nastavené se zapnutou volbou „Zobrazovat na všech plochách“, která se tím vypnula) na červenou na obou plochách. Podruhé (oranžová nastavená jen na Plochu 4 s vypnutou volbou) oranžová zůstala. | Události přijdou v jedné dávce, 2 s ustálení (spec 7.6) má velkou rezervu. Změna sestavy může pozadí jednotlivého displeje zahodit, po ustálení je proto potřeba pozadí nastavit znovu. |
 | 7b | Hned po posledním `DisplaysChanged` z bodu 7 spustit `list` a `current` | Seznam už odpovídá nové sestavě; jinak je potřeba delší ustálení než 2 s | Skript zachytil `list` a `current` hned po dávce a po 0,5, 1, 2 a 4 s. Už v prvním snímku odpovídal seznam nové sestavě (po zavření jen oba Delly, po otevření tři displeje) a dál se neměnil. `current` byl stejný ve všech snímcích. | Bez dopadu: po dávce `DisplaysChanged` jsou displeje hned čitelné. |
 | 8 | Při běžícím `watch` uspat a probudit Mac | `Woke`; pozadí zůstane | `DisplaysChanged` a za 90 ms `Woke`; pozadí po probuzení zůstalo. | Probuzení vyvolá i `DisplaysChanged`, ustálení sestavy (spec 7.6) ho pokryje; `Woke` je navíc jen pojistka. |
-| 9 | Odpojit a znovu připojit monitor | Vrátí macOS výchozí pozadí? | | |
+| 9 | Odpojit a znovu připojit monitor | Vrátí macOS výchozí pozadí? | Datový kabel pravého Dellu odpojen na 30 s. Odpojení: 3× `DisplaysChanged` během 1 ms, `list` hned jen notebook a levý Dell. Připojení: `SpaceChanged` a za 7 ms 3× `DisplaysChanged`, `list` hned zase tři displeje se stejnou identitou a `system_id` 3. Obě plochy Dellu zůstaly (Plocha 4 oranžová, Plocha 5 červená), `current` hlásil oranžovou. | Bez dopadu: macOS si pozadí i plochy monitoru pamatuje. Nastavení po ustálení (spec 7.6) zůstává pojistkou. |
 | 10 | `set` souboru, přepsat jeho obsah jiným obrázkem, `set` znovu | Zobrazí macOS nový obsah? (spec 7.5 předpokládá, že ne) | Po přepsání obsahu a novém `set` se stejnou cestou zůstal **starý** obrázek. | Potvrzuje spec 7.5: každé nastavení musí mít nový název souboru. |
 
 ## Shrnutí dopadů
 
-*Vyplní se po ověření.*
+- **Identita a rozměry** (body 1–3): monitory rozlišovat podle `identity`, ne podle `frame`
+  (počátek se mění s hlavním displejem). Rozměry otočeného displeje se hlásí už prohozené.
+  Zrcadlený displej nemá vlastní obrazovku, jméno ani správné `physical_mm`: skupinu
+  zrcadlených displejů brát jako jeden displej, pozadí nastavovat jen tomu, který nic
+  nezrcadlí.
+- **Nastavení pozadí** (body 4, 10): bez škálování, řez musí mít přesně `pixel_size`
+  displeje. Každé nastavení potřebuje nový název souboru. `current` se mění se zpožděním,
+  stav se proto porovnává s tím, co aplikace naposledy nastavila.
+- **Plochy** (body 5, 6): `set` mění jen aktuální plochu displeje. `current` na externím
+  displeji sleduje plochu až s fokusem a `SpaceChanged` neříká, kterého displeje se týká.
+  Po každém `SpaceChanged` je proto potřeba nastavit pozadí znovu všem displejům bez
+  kontroly přes `current`.
+- **Změny sestavy** (body 7–9): události chodí v jedné dávce během milisekund a displeje
+  jsou hned čitelné; 2 s ustálení stačí s rezervou. Změna sestavy může pozadí displeje
+  zahodit (bod 7), po ustálení se proto nastavuje znovu.
+- **Otevřené pro spec 7.5** (rozhodne uživatel): kontrolu „odpovídá pozadí?“ při přepnutí
+  plochy nahradit opakovaným nastavením všech displejů; staré soubory sestavy nemazat hned
+  po nastavení, protože na ně dál odkazují plochy, kam se ještě nepřepnulo.
