@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::display::PixelSize;
-use crate::setup::{SetupId, SetupMember};
+use crate::setup::{Setup, SetupId, SetupMember};
 
 /// Verze formátu `state.json`.
 pub const STATE_VERSION: u32 = 1;
@@ -95,6 +95,13 @@ pub fn setup_key(id: &SetupId) -> String {
     format!("{:016x}", fnv1a64(&bytes))
 }
 
+/// Řez přiřazený displeji: co nastavit jako pozadí displeje `system_id`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Assignment {
+    pub system_id: u32,
+    pub path: PathBuf,
+}
+
 /// Adresář úložiště aplikace.
 pub struct Store {
     root: PathBuf,
@@ -140,6 +147,98 @@ impl Store {
             let _ = std::fs::remove_file(&tmp);
         }
         result
+    }
+}
+
+impl Store {
+    /// Relativní cesta řezu: `rendered/<klíč>/<run>-<index>.png`.
+    pub fn slice_file(id: &SetupId, run: u128, index: usize) -> String {
+        format!("rendered/{}/{run}-{index}.png", setup_key(id))
+    }
+
+    /// Absolutní cesta k souboru zadanému relativně k úložišti (segmenty oddělené `/`).
+    pub fn absolute(&self, file: &str) -> PathBuf {
+        file.split('/')
+            .fold(self.root.clone(), |path, segment| path.join(segment))
+    }
+
+    /// Vytvoří (je-li třeba) adresář řezů sestavy a vrátí jeho cestu.
+    pub fn ensure_setup_dir(&self, id: &SetupId) -> Result<PathBuf, StoreError> {
+        let dir = self.root.join("rendered").join(setup_key(id));
+        std::fs::create_dir_all(&dir).map_err(|e| io_error(dir.clone(), &e))?;
+        Ok(dir)
+    }
+
+    /// Smaže řezy starších běhů; ponechá běh `keep_run` a nejnovější z ostatních (jedna
+    /// předchozí generace, na kterou můžou odkazovat plochy, kam se ještě nepřepnulo).
+    /// Soubory, které nejsou `<běh>-<cokoli>.png`, nechá. Chyby jen vypíše na stderr.
+    pub fn prune(&self, id: &SetupId, keep_run: u128) {
+        let dir = self.root.join("rendered").join(setup_key(id));
+        let run_of = |p: &Path| -> Option<u128> {
+            if p.extension()? != "png" {
+                return None;
+            }
+            p.file_stem()?.to_str()?.split('-').next()?.parse().ok()
+        };
+        let files: Vec<(u128, PathBuf)> = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries
+                .filter_map(|e| e.ok().map(|e| e.path()))
+                .filter_map(|p| run_of(&p).map(|run| (run, p)))
+                .collect(),
+            Err(e) if e.kind() == ErrorKind::NotFound => return,
+            Err(e) => {
+                eprintln!("úklid řezů: {e}");
+                return;
+            }
+        };
+        let previous = files
+            .iter()
+            .map(|(run, _)| *run)
+            .filter(|run| *run != keep_run)
+            .max();
+        for (run, path) in files {
+            if run != keep_run
+                && Some(run) != previous
+                && let Err(e) = std::fs::remove_file(&path)
+            {
+                eprintln!("úklid řezů: {}: {e}", path.display());
+            }
+        }
+    }
+
+    /// Přiřadí řezy displejům sestavy, v pořadí `setup.displays`. Vše, nebo nic: chybějící
+    /// řez, chybějící soubor nebo rozlišení jiné než u displeje je chyba.
+    pub fn assignments(
+        &self,
+        setup: &Setup,
+        stored: &StoredSetup,
+    ) -> Result<Vec<Assignment>, StoreError> {
+        setup
+            .displays
+            .iter()
+            .map(|sd| {
+                let slice = stored
+                    .slices
+                    .iter()
+                    .find(|s| s.member == sd.member)
+                    .ok_or_else(|| StoreError::MissingSlice(sd.display.name.clone()))?;
+                let path = self.absolute(&slice.file);
+                if !path.is_file() {
+                    return Err(StoreError::MissingFile(path));
+                }
+                if slice.pixel_size != sd.display.pixel_size {
+                    return Err(StoreError::SizeMismatch {
+                        file: path,
+                        expected: sd.display.pixel_size,
+                        actual: slice.pixel_size,
+                    });
+                }
+                Ok(Assignment {
+                    system_id: sd.display.system_id,
+                    path,
+                })
+            })
+            .collect()
     }
 }
 
@@ -286,5 +385,140 @@ mod tests {
         .unwrap();
         let err = Store::new(dir.path().to_path_buf()).load().unwrap_err();
         assert!(matches!(err, StoreError::UnsupportedVersion(2)));
+    }
+
+    fn slices_for(store: &Store, setup: &Setup, run: u128) -> StoredSetup {
+        let id = setup.id();
+        let dir = store.ensure_setup_dir(&id).unwrap();
+        StoredSetup {
+            id: id.clone(),
+            slices: setup
+                .displays
+                .iter()
+                .enumerate()
+                .map(|(i, d)| {
+                    std::fs::write(dir.join(format!("{run}-{i}.png")), b"x").unwrap();
+                    StoredSlice {
+                        member: d.member.clone(),
+                        file: Store::slice_file(&id, run, i),
+                        pixel_size: d.display.pixel_size,
+                    }
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn slice_file_format() {
+        let id = fixtures::verified_setup().id();
+        let file = Store::slice_file(&id, 1700, 2);
+        assert_eq!(file, format!("rendered/{}/1700-2.png", setup_key(&id)));
+        let store = Store::new(PathBuf::from("kořen"));
+        assert_eq!(
+            store.absolute(&file),
+            Path::new("kořen")
+                .join("rendered")
+                .join(setup_key(&id))
+                .join("1700-2.png")
+        );
+    }
+
+    #[test]
+    fn prune_keeps_current_and_previous() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let id = fixtures::verified_setup().id();
+        let sd = store.ensure_setup_dir(&id).unwrap();
+        for run in [100, 200, 300] {
+            for i in 0..2 {
+                std::fs::write(sd.join(format!("{run}-{i}.png")), b"x").unwrap();
+            }
+        }
+        std::fs::write(sd.join("poznamka.txt"), b"x").unwrap();
+        store.prune(&id, 300);
+        assert!(!sd.join("100-0.png").exists());
+        assert!(!sd.join("100-1.png").exists());
+        assert!(sd.join("200-0.png").exists());
+        assert!(sd.join("300-1.png").exists());
+        assert!(sd.join("poznamka.txt").exists());
+    }
+
+    #[test]
+    fn prune_missing_dir_is_noop() {
+        let dir = tempfile::tempdir().unwrap();
+        Store::new(dir.path().to_path_buf()).prune(&fixtures::verified_setup().id(), 1);
+    }
+
+    #[test]
+    fn assignments_for_known_setup() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let setup = fixtures::verified_setup();
+        let stored = slices_for(&store, &setup, 500);
+        let result = store.assignments(&setup, &stored).unwrap();
+        assert_eq!(result.len(), 3);
+        for (i, (a, sd)) in result.iter().zip(&setup.displays).enumerate() {
+            assert_eq!(a.system_id, sd.display.system_id);
+            assert_eq!(a.path, store.absolute(&stored.slices[i].file));
+            assert!(a.path.is_file());
+        }
+    }
+
+    #[test]
+    fn missing_member_is_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let setup = fixtures::verified_setup();
+        let mut stored = slices_for(&store, &setup, 500);
+        let notebook = setup.displays.iter().find(|d| d.display.builtin).unwrap();
+        stored.slices.retain(|s| s.member != notebook.member);
+        let err = store.assignments(&setup, &stored).unwrap_err();
+        assert!(matches!(err, StoreError::MissingSlice(_)));
+    }
+
+    #[test]
+    fn missing_file_is_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let setup = fixtures::verified_setup();
+        let stored = slices_for(&store, &setup, 500);
+        std::fs::remove_file(store.absolute(&stored.slices[0].file)).unwrap();
+        let err = store.assignments(&setup, &stored).unwrap_err();
+        assert!(matches!(err, StoreError::MissingFile(_)));
+    }
+
+    #[test]
+    fn size_mismatch_is_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let setup = fixtures::verified_setup();
+        let mut stored = slices_for(&store, &setup, 500);
+        let notebook = setup.displays.iter().find(|d| d.display.builtin).unwrap();
+        for s in stored
+            .slices
+            .iter_mut()
+            .filter(|s| s.member == notebook.member)
+        {
+            s.pixel_size = PixelSize {
+                width: 1920,
+                height: 1080,
+            };
+        }
+        let err = store.assignments(&setup, &stored).unwrap_err();
+        assert!(matches!(err, StoreError::SizeMismatch { .. }));
+    }
+
+    #[test]
+    fn mirrored_group_uses_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let mut left = fixtures::dell(2, DELL_L, -1080.0, -1080.0);
+        left.mirror_of = Some(3);
+        let setup = Setup::from_displays(&[left, fixtures::dell(3, DELL_R, 840.0, -1080.0)]);
+        assert_eq!(setup.displays.len(), 1);
+        let stored = slices_for(&store, &setup, 500);
+        let result = store.assignments(&setup, &stored).unwrap();
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].system_id, 3);
     }
 }
