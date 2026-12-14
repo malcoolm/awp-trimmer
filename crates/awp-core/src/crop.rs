@@ -60,9 +60,11 @@ pub fn default_crop(image: PixelSize, target_aspect: f64) -> Crop {
     }
 }
 
-/// Nejbližší platný výřez: poměr stran `target_aspect` (zachová šířku, výšku dopočítá),
-/// nejvýš co největší, nejméně 1 % obrázku, celý uvnitř obrázku, střed co nejblíž
-/// požadovanému. Neplatný výřez (NaN, nekonečno, nekladná šířka) → `default_crop`.
+/// Nejbližší platný výřez: poměr stran `target_aspect` (zachová šířku, výšku dopočítá
+/// a zadanou výšku nepoužije), nejvýš co největší, nejméně 1 % obrázku (pokud se to
+/// s maximem nevylučuje), celý uvnitř obrázku, střed co nejblíž požadovanému.
+/// Neplatný výřez (NaN, nekonečno, nekladná šířka) → `default_crop`; neplatný obrázek
+/// nebo poměr → celý obrázek.
 pub fn clamp_crop(crop: Crop, image: PixelSize, target_aspect: f64) -> Crop {
     let Some(r) = fraction_ratio(image, target_aspect) else {
         return FULL;
@@ -74,20 +76,16 @@ pub fn clamp_crop(crop: Crop, image: PixelSize, target_aspect: f64) -> Crop {
     if !valid {
         return default_crop(image, target_aspect);
     }
-    let (max_w, max_h) = largest(r);
-    let mut width = crop.width;
-    let mut height = width / r;
-    let grow = (MIN_CROP / width).max(MIN_CROP / height).max(1.0);
-    width *= grow;
-    height *= grow;
-    let shrink = (max_w / width).min(max_h / height).min(1.0);
-    width *= shrink;
-    height *= shrink;
+    let (max_w, _) = largest(r);
+    // Šířka nejdřív do mezí, teprve pak výška: obří nebo nepatrná šířka by jinak přetekla.
+    let min_w = MIN_CROP.max(MIN_CROP * r).min(max_w);
+    let width = crop.width.clamp(min_w, max_w);
+    let height = width / r;
     let center_x = crop.x + crop.width / 2.0;
-    let center_y = crop.y + crop.height / 2.0;
+    let center_y = crop.y + crop.width / r / 2.0;
     Crop {
-        x: (center_x - width / 2.0).clamp(0.0, 1.0 - width),
-        y: (center_y - height / 2.0).clamp(0.0, 1.0 - height),
+        x: (center_x - width / 2.0).clamp(0.0, (1.0 - width).max(0.0)),
+        y: (center_y - height / 2.0).clamp(0.0, (1.0 - height).max(0.0)),
         width,
         height,
     }
@@ -132,8 +130,14 @@ pub fn continuous_area(
 }
 
 /// Obdélník displeje `display` (mm) v pixelech obrázku pro výřez `crop` namapovaný na
-/// `area`. Měřítko je na obou osách stejné (poměr stran výřezu odpovídá oblasti), takže
-/// sousední displeje na sebe v obrázku přesně navazují.
+/// `area`. Měřítko je na obou osách stejné, takže sousední displeje na sebe v obrázku
+/// přesně navazují.
+///
+/// Výřez musí pocházet z `default_crop` nebo `clamp_crop` s poměrem
+/// `area.width / area.height` této oblasti; uložený výřez se po změně oblasti (mezera,
+/// režim displeje) nejdřív znovu omezí, jinak by obdélník mohl přesahovat obrázek.
+/// Kvůli zaokrouhlení v plovoucí čárce může okraj přesáhnout obrázek o zlomek pixelu;
+/// řezání ho proto ořízne na hranice obrázku.
 pub fn source_rect(area: RectMm, crop: Crop, image: PixelSize, display: RectMm) -> SourceRect {
     let (img_w, img_h) = (f64::from(image.width), f64::from(image.height));
     let scale = if area.width > 0.0 {
@@ -171,23 +175,25 @@ pub fn low_resolution(
     crop: Crop,
     image: PixelSize,
 ) -> Vec<LowResolution> {
-    setup
+    layout
         .displays
         .iter()
-        .zip(&layout.displays)
-        .filter(|(_, l)| members.contains(&l.member))
-        .filter_map(|(d, l)| {
+        .filter(|l| members.contains(&l.member))
+        .filter_map(|l| {
+            let target = setup
+                .displays
+                .iter()
+                .find(|d| d.member == l.member)?
+                .display
+                .pixel_size;
             let src = source_rect(area, crop, image, l.rect);
-            let target = d.display.pixel_size;
-            let ratio = |t: u32, s: f64| {
-                if s > 0.0 {
-                    f64::from(t) / s
-                } else {
-                    f64::INFINITY
-                }
-            };
+            // Displej bez plochy ve zdroji (nulový obdélník) se nehlásí: zvětšení by bylo
+            // nekonečné a nešlo by uložit do JSON.
+            if !(src.width > 0.0 && src.height > 0.0) {
+                return None;
+            }
             let magnification =
-                ratio(target.width, src.width).max(ratio(target.height, src.height));
+                (f64::from(target.width) / src.width).max(f64::from(target.height) / src.height);
             (magnification > LOW_RESOLUTION_TOLERANCE).then(|| LowResolution {
                 member: l.member.clone(),
                 magnification,
@@ -312,6 +318,58 @@ mod tests {
         assert!(c.width >= 0.01 - EPS && c.height >= 0.01 - EPS, "{c:?}");
         assert!((aspect_px(c, image) - AREA_ASPECT).abs() < EPS);
         assert!(inside(c));
+    }
+
+    #[test]
+    fn extreme_finite_widths_do_not_panic() {
+        let image = px(7680, 2160);
+        for (width, aspect) in [(1.7e308, AREA_ASPECT), (1e308, 0.5), (5e-324, AREA_ASPECT)] {
+            let c = clamp_crop(
+                Crop {
+                    x: 0.0,
+                    y: 0.0,
+                    width,
+                    height: 1.0,
+                },
+                image,
+                aspect,
+            );
+            assert!(
+                inside(c) && c.width > 0.0 && c.height > 0.0,
+                "{width}: {c:?}"
+            );
+            assert!(
+                (aspect_px(c, image) - aspect).abs() < 1e-6,
+                "{width}: {c:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn non_positive_width_becomes_default() {
+        let image = px(7680, 2160);
+        let d = default_crop(image, AREA_ASPECT);
+        for width in [0.0, -0.3] {
+            assert_eq!(clamp_crop(Crop { width, ..d }, image, AREA_ASPECT), d);
+        }
+    }
+
+    #[test]
+    fn inconsistent_height_does_not_move_centre() {
+        let image = px(2160, 3840);
+        let d = default_crop(image, AREA_ASPECT);
+        let c = clamp_crop(Crop { height: -5.0, ..d }, image, AREA_ASPECT);
+        assert_crop(c, d.x, d.y, d.width, d.height);
+    }
+
+    #[test]
+    fn tall_image_crop_is_pushed_back_inside_vertically() {
+        let image = px(2160, 3840);
+        let d = default_crop(image, AREA_ASPECT);
+        let top = clamp_crop(Crop { y: -0.2, ..d }, image, AREA_ASPECT);
+        assert_crop(top, 0.0, 0.0, d.width, d.height);
+        let bottom = clamp_crop(Crop { y: 0.95, ..d }, image, AREA_ASPECT);
+        assert!((bottom.y + bottom.height - 1.0).abs() < EPS, "{bottom:?}");
     }
 
     #[test]
@@ -458,6 +516,29 @@ mod tests {
             let w = warnings(px(15360, 4320));
             assert_eq!(w.len(), 1);
             assert!((magnification(&w, &setup, &BUILTIN).unwrap() - 1.155_181).abs() < 1e-4);
+        }
+
+        #[test]
+        fn low_resolution_pairs_displays_by_member() {
+            let (setup, mut layout, all) = verified();
+            let area = continuous_area(&layout, &all).unwrap();
+            let image = px(15360, 4320);
+            let crop = default_crop(image, area.width / area.height);
+            layout.displays.reverse();
+            let w = low_resolution(&setup, &layout, &all, area, crop, image);
+            assert_eq!(w.len(), 1, "{w:?}");
+            assert!((magnification(&w, &setup, &BUILTIN).unwrap() - 1.155_181).abs() < 1e-4);
+        }
+
+        #[test]
+        fn zero_size_display_gives_no_infinite_warning() {
+            let (setup, mut layout, all) = verified();
+            let area = continuous_area(&layout, &all).unwrap();
+            let image = px(15360, 4320);
+            let crop = default_crop(image, area.width / area.height);
+            layout.displays[0].rect.width = 0.0;
+            let w = low_resolution(&setup, &layout, &all, area, crop, image);
+            assert!(w.iter().all(|x| x.magnification.is_finite()), "{w:?}");
         }
 
         #[test]
