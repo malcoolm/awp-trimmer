@@ -22,7 +22,8 @@ pub enum Side {
 }
 
 impl Side {
-    fn opposite(self) -> Side {
+    /// Protější strana.
+    pub fn opposite(self) -> Side {
         match self {
             Side::Left => Side::Right,
             Side::Right => Side::Left,

@@ -4,5 +4,6 @@ pub mod adjacency;
 pub mod display;
 #[cfg(test)]
 mod fixtures;
+pub mod layout;
 pub mod setup;
 pub mod size;
