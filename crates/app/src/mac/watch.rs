@@ -1,4 +1,5 @@
-//! Hlídání změn sestavy: po ustálení přečte sestavu znovu a obnoví menu i okno.
+//! Hlídání změn sestavy: po ustálení přečte sestavu znovu, nastaví její řezy a obnoví menu
+//! i okno.
 
 use std::cell::RefCell;
 use std::sync::PoisonError;
@@ -7,9 +8,11 @@ use std::time::Duration;
 use awp_macos::{MainThreadMarker, SystemEvent, Watcher, watch};
 use tauri::{AppHandle, Emitter, Manager};
 
-use super::current::{CurrentSetup, menu_label, read_current};
+use super::AppStore;
+use super::current::CurrentSetup;
 use super::settle::Settle;
-use super::tray::SetupMenuItem;
+use super::sync::sync;
+use super::tray::TrayMenu;
 
 /// Jak dlouho musí být po poslední události klid, než se sestava přečte znovu.
 pub const SETTLE_DELAY: Duration = Duration::from_secs(2);
@@ -45,17 +48,15 @@ pub fn start(app: &AppHandle, mtm: MainThreadMarker) {
     WATCHER.with(|cell| *cell.borrow_mut() = Some(watcher));
 }
 
-/// Přečte sestavu, uloží ji do stavu, přepíše položku v menu a oznámí změnu oknu.
+/// Přečte sestavu, nastaví její uložené řezy, uloží ji do stavu, obnoví menu a oznámí změnu
+/// oknu.
 fn refresh(app: &AppHandle, mtm: MainThreadMarker) {
-    let current = read_current(mtm);
-    let label = menu_label(&current);
+    let current = sync(mtm, app.state::<AppStore>().0.as_ref());
+    app.state::<TrayMenu>().show(&current);
     *app.state::<CurrentSetup>()
         .0
         .lock()
         .unwrap_or_else(PoisonError::into_inner) = current;
-    if let Err(e) = app.state::<SetupMenuItem>().0.set_text(label) {
-        eprintln!("přepsání názvu sestavy v menu selhalo: {e}");
-    }
     if let Err(e) = app.emit("sestava-zmenena", ()) {
         eprintln!("oznámení změny sestavy selhalo: {e}");
     }

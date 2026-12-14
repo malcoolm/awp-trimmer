@@ -1,4 +1,4 @@
-//! Kořenová komponenta: název sestavy a tabulka displejů.
+//! Kořenová komponenta: název sestavy, u neznámé sestavy nápověda, a tabulka displejů.
 
 use awp_core::view::{DisplayView, SetupView};
 use leptos::prelude::*;
@@ -28,6 +28,15 @@ pub fn App() -> impl IntoView {
 fn Sestava(sestava: SetupView) -> impl IntoView {
     view! {
         <h1>{sestava.name}</h1>
+        {(!sestava.known)
+            .then(|| {
+                view! {
+                    <p class="napoveda">
+                        "Pro tuto sestavu zatím nejsou řezy. Nakrájej obrázek příkazem "
+                        <code>"awp-probe slice <obrázek>"</code> "."
+                    </p>
+                }
+            })}
         <table>
             <thead>
                 <tr>

@@ -1,15 +1,55 @@
-//! Ikona v liště s menu: název sestavy (neaktivní), Otevřít AWP Trimmer, Ukončit.
+//! Ikona v liště s menu: název sestavy (neaktivní), u neznámé sestavy „Nová sestava –
+//! nastavit“, Otevřít AWP Trimmer, Ukončit.
 
+use awp_core::view::SetupView;
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{App, AppHandle, Manager, Wry, include_image};
 
-/// Položka menu s názvem sestavy; ve stavu Tauri, aby šla po změně sestavy přepsat.
-pub struct SetupMenuItem(pub MenuItem<Wry>);
+use super::current::{menu_label, offer_new_setup};
 
-/// Vytvoří ikonu v liště; `label` je text první (neaktivní) položky s názvem sestavy.
-pub fn create_tray(app: &App, label: &str) -> tauri::Result<SetupMenuItem> {
-    let setup = MenuItem::with_id(app, "sestava", label, false, None::<&str>)?;
+/// Id položky „Nová sestava – nastavit“.
+const NEW_SETUP_ID: &str = "nastavit";
+/// Pozice položky „Nová sestava – nastavit“: hned pod názvem sestavy.
+const NEW_SETUP_POSITION: usize = 1;
+
+/// Menu v liště; ve stavu Tauri, aby šlo po změně sestavy přepsat.
+pub struct TrayMenu {
+    menu: Menu<Wry>,
+    setup: MenuItem<Wry>,
+    new_setup: MenuItem<Wry>,
+}
+
+impl TrayMenu {
+    /// Ukáže sestavu: přepíše její název a podle toho, zda je neznámá, vloží nebo odebere
+    /// položku „Nová sestava – nastavit“. Chyby vypíše na stderr.
+    pub fn show(&self, current: &Result<SetupView, String>) {
+        if let Err(e) = self.setup.set_text(menu_label(current)) {
+            eprintln!("přepsání názvu sestavy v menu selhalo: {e}");
+        }
+        let offer = offer_new_setup(current);
+        let shown = self.menu.get(NEW_SETUP_ID).is_some();
+        let result = match (offer, shown) {
+            (true, false) => self.menu.insert(&self.new_setup, NEW_SETUP_POSITION),
+            (false, true) => self.menu.remove(&self.new_setup),
+            _ => Ok(()),
+        };
+        if let Err(e) = result {
+            eprintln!("úprava položky „Nová sestava – nastavit“ selhala: {e}");
+        }
+    }
+}
+
+/// Vytvoří ikonu v liště a ukáže v menu sestavu `current`.
+pub fn create_tray(app: &App, current: &Result<SetupView, String>) -> tauri::Result<TrayMenu> {
+    let setup = MenuItem::with_id(app, "sestava", menu_label(current), false, None::<&str>)?;
+    let new_setup = MenuItem::with_id(
+        app,
+        NEW_SETUP_ID,
+        "Nová sestava – nastavit",
+        true,
+        None::<&str>,
+    )?;
     let open = MenuItem::with_id(app, "otevrit", "Otevřít AWP Trimmer", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "ukoncit", "Ukončit", true, None::<&str>)?;
     let menu = Menu::with_items(
@@ -29,12 +69,18 @@ pub fn create_tray(app: &App, label: &str) -> tauri::Result<SetupMenuItem> {
         .menu(&menu)
         .on_menu_event(on_menu_event)
         .build(app)?;
-    Ok(SetupMenuItem(setup))
+    let tray = TrayMenu {
+        menu,
+        setup,
+        new_setup,
+    };
+    tray.show(current);
+    Ok(tray)
 }
 
 fn on_menu_event(app: &AppHandle, event: MenuEvent) {
     match event.id().as_ref() {
-        "otevrit" => open_window(app),
+        "otevrit" | NEW_SETUP_ID => open_window(app),
         "ukoncit" => app.exit(0),
         _ => {}
     }

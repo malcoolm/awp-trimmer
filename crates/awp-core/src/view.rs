@@ -26,6 +26,8 @@ pub struct DisplayView {
 pub struct SetupView {
     pub name: String,
     pub displays: Vec<DisplayView>,
+    /// Zda je sestava známá (má uložené řezy); `setup_view` vrací `false`, vyplní aplikace.
+    pub known: bool,
 }
 
 /// Název displeje pro zobrazení: oříznutý, prázdný se nahradí „Neznámý monitor“.
@@ -82,6 +84,7 @@ pub fn setup_view(setup: &Setup) -> SetupView {
                 size_mm: display_size_mm(&d.display, None),
             })
             .collect(),
+        known: false,
     }
 }
 
@@ -163,6 +166,7 @@ mod tests {
     fn view_lists_displays() {
         let setup = verified_setup();
         let view = setup_view(&setup);
+        assert!(!view.known);
         assert_eq!(view.displays.len(), 3);
         for (v, d) in view.displays.iter().zip(&setup.displays) {
             assert_eq!(v.builtin, d.display.builtin);
@@ -185,6 +189,7 @@ mod tests {
     #[test]
     fn view_roundtrips_json() {
         let view = setup_view(&verified_setup());
+        assert!(!view.known);
         let json = serde_json::to_string(&view).unwrap();
         let back: SetupView = serde_json::from_str(&json).unwrap();
         assert_eq!(back, view);
