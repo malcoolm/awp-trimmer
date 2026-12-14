@@ -9,4 +9,5 @@ pub mod layout;
 pub mod setup;
 pub mod size;
 pub mod slice;
+pub mod store;
 pub mod view;
