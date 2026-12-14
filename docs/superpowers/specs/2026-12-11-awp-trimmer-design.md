@@ -160,14 +160,20 @@ ji aplikace odvodí z rozlišení a typické hustoty a uživatel ji může oprav
 - Výsledné obrázky se ukládají do
   `~/Library/Application Support/awp-trimmer/rendered/<sestava>/`.
 - Každé použití má nový název souboru (macOS si pozadí se stejnou cestou cachuje).
-  Staré soubory téže sestavy se po úspěšném nastavení smažou.
+  Staré soubory téže sestavy se nemažou hned po nastavení, protože na ně dál odkazují
+  plochy, kam se od změny ještě nepřepnulo. Vždy se nechá jedna předchozí generace; starší
+  se smažou při dalším nastavení sestavy. **Rozhodnutí uživatele (2026-12-14)** podle
+  ověření macOS vrstvy (`docs/macos-overeni.md`).
 - Pozadí se nastaví pro každý displej zvlášť systémovým API se změnou měřítka vypnutou
   (obrázek už má přesně rozlišení displeje).
-- **Plochy (Spaces)**: macOS pravděpodobně nastavuje pozadí jen pro aktuální plochu
-  (ověří první story, 7.9). **Rozhodnutí uživatele (2026-12-11):** aplikace proto při
-  každém přepnutí plochy zkontroluje, zda pozadí displejů odpovídá aktuální sestavě, a
-  pokud ne, nastaví hotové řezy znovu. Reaguje jen na systémovou notifikaci o přepnutí
-  plochy (žádné dotazování), nic nerenderuje, jen nastavuje existující soubory. Krátké
+- **Plochy (Spaces)**: macOS nastavuje pozadí jen pro aktuální plochu displeje (ověřeno,
+  `docs/macos-overeni.md` bod 5). Čtení aktuálního pozadí na externím displeji ukazuje
+  novou plochu až s fokusem a notifikace o přepnutí plochy neříká, kterého displeje se
+  týká, takže kontrolu „odpovídá pozadí sestavě?“ nejde udělat spolehlivě.
+  **Rozhodnutí uživatele (2026-12-11, upřesněno 2026-12-14):** aplikace proto po každém
+  přepnutí plochy nastaví hotové řezy znovu **všem** displejům, bez kontroly. Reaguje jen
+  na systémovou notifikaci o přepnutí plochy (žádné dotazování), nic nerenderuje, jen
+  nastavuje existující soubory. Krátké
   bliknutí starého pozadí na ploše, kam se od změny sestavy ještě nepřepnulo, je
   přijatelné. AppleScript ani zápis do systémového úložiště pozadí se nepoužívají.
 
@@ -181,7 +187,9 @@ ji aplikace odvodí z rozlišení a typické hustoty a uživatel ji může oprav
   - **neznámá sestava** → notifikace / položka v liště „Nová sestava – nastavit“; pozadí
     nemění.
 - Po nastavení se aplikace nenechá znovu spustit vlastní změnou (žádné zacyklení).
-- Pokud macOS po připojení monitoru vrátí výchozí pozadí, tímto mechanismem se opraví.
+- Pokud macOS po změně sestavy pozadí displeje zahodí (při ověření se to stalo jednou po
+  zavření a otevření notebooku), tímto mechanismem se opraví. Události o změně přicházejí
+  v jedné dávce během milisekund a displeje jsou hned čitelné, 2 s ustálení stačí s rezervou.
 - V klidu aplikace nic nedělá (žádné periodické dotazování).
 
 ### 7.7 Knihovna a uložená data
