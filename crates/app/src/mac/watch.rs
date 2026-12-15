@@ -1,5 +1,5 @@
 //! Hlídání změn sestavy: po ustálení přečte sestavu znovu, nastaví její řezy a obnoví menu
-//! i okno.
+//! i okno. Po přepnutí plochy jen znovu nastaví řezy aktuální sestavy.
 
 use std::cell::RefCell;
 use std::sync::PoisonError;
@@ -11,7 +11,8 @@ use tauri::{AppHandle, Emitter, Manager};
 use super::AppStore;
 use super::current::CurrentSetup;
 use super::settle::Settle;
-use super::sync::sync;
+use super::space::SpaceLog;
+use super::sync::{reapply, sync};
 use super::tray::TrayMenu;
 
 /// Jak dlouho musí být po poslední události klid, než se sestava přečte znovu.
@@ -21,6 +22,8 @@ thread_local! {
     /// Registrace hlídání. `Watcher` není `Send` (drží `Rc`), proto žije v hlavním vlákně,
     /// a musí žít po celou dobu běhu aplikace: jeho zrušením by hlídání skončilo.
     static WATCHER: RefCell<Option<Watcher>> = const { RefCell::new(None) };
+    /// Paměť poslední chyby při přepnutí plochy; notifikace chodí v hlavním vlákně.
+    static SPACE_LOG: RefCell<SpaceLog> = RefCell::new(SpaceLog::default());
 }
 
 /// Začne hlídat změny displejů a probuzení; po ustálení zavolá v hlavním vlákně `refresh`.
@@ -42,8 +45,22 @@ pub fn start(app: &AppHandle, mtm: MainThreadMarker) {
                 }
             });
         }
-        // Přepnutí plochy sestavu nemění; reaguje se na něj až v #11.
-        SystemEvent::SpaceChanged => {}
+        // Přepnutí plochy sestavu nemění: reaguje se jen na notifikaci, menu a okno se
+        // nemění. Během ustálení nastavení řeší `refresh`.
+        SystemEvent::SpaceChanged => {
+            if settle.is_pending() {
+                return;
+            }
+            let Some(mtm) = MainThreadMarker::new() else {
+                eprintln!("přepnutí plochy: notifikace nepřišla v hlavním vlákně");
+                return;
+            };
+            let applied = reapply(mtm, app.state::<AppStore>().0.as_ref());
+            let line = SPACE_LOG.with(|log| log.borrow_mut().report(applied.failure()));
+            if let Some(line) = line {
+                eprintln!("{line}");
+            }
+        }
     });
     WATCHER.with(|cell| *cell.borrow_mut() = Some(watcher));
 }

@@ -78,14 +78,13 @@ pub fn apply_with(
     }
 }
 
-/// Přečte sestavu, nastaví její uložené řezy a vrátí pohled pro UI (s `known`).
-/// Chybu čtení displejů vypíše na stderr a vrátí jako text.
-pub fn sync(mtm: MainThreadMarker, store: Option<&Store>) -> Result<SetupView, String> {
-    let displays = awp_macos::displays(mtm).map_err(|e| {
-        let text = e.to_string();
-        eprintln!("čtení displejů selhalo: {text}");
-        text
-    })?;
+/// Přečte displeje a sestavu a nastaví uložené řezy; nic nevypisuje. Sdílí ji `sync`
+/// a `reapply`.
+fn read_and_apply(
+    mtm: MainThreadMarker,
+    store: Option<&Store>,
+) -> Result<(Setup, Applied), String> {
+    let displays = awp_macos::displays(mtm).map_err(|e| e.to_string())?;
     let setup = Setup::from_displays(&displays);
     let applied = match store {
         Some(store) => apply_with(store, &setup, |id, path| {
@@ -93,6 +92,23 @@ pub fn sync(mtm: MainThreadMarker, store: Option<&Store>) -> Result<SetupView, S
         }),
         None => Applied::Unreadable("úložiště nejde najít".to_string()),
     };
+    Ok((setup, applied))
+}
+
+/// Přečte sestavu a znovu nastaví její uložené řezy (po přepnutí plochy). Nic nevypisuje.
+pub fn reapply(mtm: MainThreadMarker, store: Option<&Store>) -> Applied {
+    match read_and_apply(mtm, store) {
+        Ok((_, applied)) => applied,
+        Err(e) => Applied::Unreadable(format!("čtení displejů selhalo: {e}")),
+    }
+}
+
+/// Přečte sestavu, nastaví její uložené řezy a vrátí pohled pro UI (s `known`).
+/// Chybu čtení displejů vypíše na stderr a vrátí jako text.
+pub fn sync(mtm: MainThreadMarker, store: Option<&Store>) -> Result<SetupView, String> {
+    let (setup, applied) = read_and_apply(mtm, store).inspect_err(|text| {
+        eprintln!("čtení displejů selhalo: {text}");
+    })?;
     let mut view = setup_view(&setup);
     if let Some(line) = applied.failure() {
         eprintln!("{line}");

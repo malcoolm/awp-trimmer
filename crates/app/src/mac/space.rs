@@ -1,14 +1,11 @@
 //! Paměť posledního chybového řádku, aby se stejná chyba při přepínání ploch nevypisovala dokola.
 
 /// Pamatuje si naposledy vypsanou chybu; stejná chyba za sebou se nevypíše znovu.
-// Použije ho až obsluha změny plochy (Task 2, #11).
-#[allow(dead_code)]
 #[derive(Default)]
 pub struct SpaceLog {
     last: Option<String>,
 }
 
-#[allow(dead_code)]
 impl SpaceLog {
     /// Vrátí řádek k vypsání, jen když je `failure` `Some` a liší se od posledního
     /// vráceného. `None` (úspěch nebo neznámá sestava) paměť vynuluje.

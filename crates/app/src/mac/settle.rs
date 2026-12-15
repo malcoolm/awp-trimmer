@@ -35,8 +35,6 @@ impl Settle {
     ///
     /// Ve vzácném souběhu popsaném výše může proběhnout i akce staršího spuštění; nevadí,
     /// akce je idempotentní.
-    // Použije ho až obsluha změny plochy (Task 2, #11).
-    #[allow(dead_code)]
     pub fn is_pending(&self) -> bool {
         self.generation.load(Ordering::SeqCst) != self.settled.load(Ordering::SeqCst)
     }
