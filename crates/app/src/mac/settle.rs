@@ -121,7 +121,7 @@ mod tests {
 
     #[test]
     fn burst_pending_until_last() {
-        // Vlastní delší odpočet se širokými rezervami (min. 300 ms na každé straně):
+        // Vlastní delší odpočet se širokými rezervami (rezerva 200 ms za prvním a 300 ms před druhým odpočtem):
         // první končí v ≈1000 ms, druhý v ≈1500 ms, kontrola proběhne v ≈1200 ms.
         let settle = Settle::new(Duration::from_millis(1000));
         let (tx, rx) = mpsc::channel();
