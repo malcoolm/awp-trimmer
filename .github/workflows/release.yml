@@ -1,0 +1,66 @@
+name: Vydání
+
+# Na tag verze (v*) znovu spustí kontroly, sestaví zip aplikace (`cargo xtask dist`)
+# a vytvoří GitHub Release s poznámkami z textu anotovaného tagu.
+# Aplikace je zatím podepsaná jen ad-hoc. Podpis Developer ID (a notarizace) se doplní
+# nastavením `AWP_SIGN_IDENTITY` (+ notarizace) v kroku „Sestavení aplikace“ (dist).
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+jobs:
+  checks:
+    uses: ./.github/workflows/checks.yml
+    with:
+      ref: ${{ github.ref }}
+    permissions:
+      contents: read
+
+  release:
+    needs: checks
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Načtení tagů (anotace)
+        run: git fetch --force --tags
+      - name: Tag a verze
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          if [ "$(git cat-file -t "$TAG")" != "tag" ]; then
+            echo "::error::Tag $TAG musí být anotovaný (git tag -a)"
+            exit 1
+          fi
+          VERSION="$(cargo metadata --no-deps --format-version 1 \
+            | jq -r '.packages[] | select(.name == "awp-trimmer") | .version')"
+          if [ "$TAG" != "v$VERSION" ]; then
+            echo "::error::Tag $TAG neodpovídá verzi v$VERSION v Cargo.toml"
+            exit 1
+          fi
+          git tag -l --format='%(contents)' "$TAG" > "$RUNNER_TEMP/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+            echo "::error::Tag $TAG musí mít neprázdný text (poznámky k vydání)"
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Rust (verze z rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: trunk@0.22.2
+      - name: Sestavení aplikace
+        run: cargo xtask dist
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            "target/dist/AWP-Trimmer-${VERSION}-arm64.zip" \
+            --title "AWP Trimmer ${VERSION}" \
+            --notes-file "$RUNNER_TEMP/notes.md"

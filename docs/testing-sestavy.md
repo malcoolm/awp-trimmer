@@ -80,3 +80,16 @@ zůstal starý obrázek a po přepnutí se vyměnil (přijatelné bliknutí). V 
 odpojit Dell tak, aby zbylá sestava neměla řezy; známá sestava (notebook + druhý Dell) dostane
 po přepnutí plochy svůj řez a log zůstane beze změny. V bodě 7 ukazují plochy po zavření víka
 to, co si pamatuje macOS (viz poznámka u #10), aplikace nic nenastaví.
+
+## Vydání (story #12)
+
+Příprava: macOS s Apple Silicon, nainstalovaný Trunk, zvýšená `version`, zelené kontroly.
+
+| # | Když … | pak … | Výsledek |
+|---|---|---|---|
+| 1 | spustím `cargo xtask dist` | v `target/dist/` je zip a `codesign -dv` na aplikaci hlásí adhoc | |
+| 2 | pushnu anotovaný tag `vX.Y.Z` | workflow „Vydání“ projde, Release má zip a poznámky z tagu | |
+| 3 | stáhnu zip prohlížečem na jiném Macu (nebo pod jiným uživatelem), rozbalím, přesunu do Aplikací a spustím | macOS aplikaci zablokuje | |
+| 4 | povolím ji v Soukromí a zabezpečení → „Přesto otevřít“ | aplikace je v liště, ikona v Docku není | |
+| 5 | v menu zvolím Otevřít AWP Trimmer | okno ukazuje sestavu (UI je vložené v binárce) | |
+| 6 | aplikaci ukončím a spustím znovu | spustí se bez dotazu | |
