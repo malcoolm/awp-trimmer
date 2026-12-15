@@ -17,7 +17,8 @@ use std::time::Duration;
 pub struct Settle {
     delay: Duration,
     generation: Arc<AtomicU64>,
-    /// Generace posledního spuštění, jehož odpočet doběhl (nastaví se těsně před akcí).
+    /// Nejvyšší generace spuštění, jehož odpočet doběhl (nastaví se těsně před akcí). Roste
+    /// jen dopředu: akce staršího spuštění ze souběhu ji nevrátí zpět.
     settled: Arc<AtomicU64>,
 }
 
@@ -49,7 +50,7 @@ impl Settle {
         thread::spawn(move || {
             thread::sleep(delay);
             if generation.load(Ordering::SeqCst) == mine {
-                settled.store(mine, Ordering::SeqCst);
+                settled.fetch_max(mine, Ordering::SeqCst);
                 f();
             }
         });

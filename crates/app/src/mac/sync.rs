@@ -14,17 +14,25 @@ pub enum Applied {
     Set,
     /// Sestava nemá uložené řezy; pozadí se nemění.
     Unknown,
-    /// Stav aplikace nejde přečíst (nebo úložiště nejde najít); pozadí se nemění.
+    /// Stav aplikace (`state.json`) nejde přečíst; pozadí se nemění.
     Unreadable(String),
-    /// Sestava je známá, ale řezy nejde nastavit (chybí, nesedí, `set_wallpaper` selhal).
+    /// Adresář úložiště nejde zjistit; pozadí se nemění.
+    NoStore,
+    /// Sestava je známá, ale řezy nejde přiřadit (chybí, nesedí); pozadí se nemění.
     Failed(String),
+    /// Sestava je známá, ale `set_wallpaper` u některých displejů selhal; ostatní displeje
+    /// řezy mají.
+    PartlySet(String),
 }
 
 impl Applied {
     /// Zda je sestava známá: má uložené řezy (i když je nejde nastavit). Nečitelný stav
     /// znamená neznámou sestavu (spec).
     pub fn known(&self) -> bool {
-        matches!(self, Applied::Set | Applied::Failed(_))
+        matches!(
+            self,
+            Applied::Set | Applied::Failed(_) | Applied::PartlySet(_)
+        )
     }
 
     /// Řádek logu pro neúspěch; `None` pro `Set` a `Unknown`.
@@ -33,10 +41,23 @@ impl Applied {
             Applied::Unreadable(text) => Some(format!(
                 "stav aplikace nejde přečíst, pozadí se nemění: {text}"
             )),
+            Applied::NoStore => Some("úložiště nejde najít, pozadí se nemění".to_string()),
             Applied::Failed(text) => Some(format!(
                 "řezy sestavy nejde nastavit, pozadí se nemění: {text}"
             )),
+            Applied::PartlySet(text) => Some(format!(
+                "pozadí sestavy nejde nastavit všem displejům: {text}"
+            )),
             Applied::Set | Applied::Unknown => None,
+        }
+    }
+
+    /// Text problému pro UI (menu a okno); `None`, když řezy nastavit šlo nebo je sestava
+    /// neznámá.
+    fn problem(self) -> Option<String> {
+        match self {
+            Applied::Failed(text) | Applied::PartlySet(text) => Some(text),
+            Applied::Set | Applied::Unknown | Applied::Unreadable(_) | Applied::NoStore => None,
         }
     }
 }
@@ -74,12 +95,12 @@ pub fn apply_with(
     if errors.is_empty() {
         Applied::Set
     } else {
-        Applied::Failed(errors.join("; "))
+        Applied::PartlySet(errors.join("; "))
     }
 }
 
 /// Přečte displeje a sestavu a nastaví uložené řezy; nic nevypisuje. Sdílí ji `sync`
-/// a `reapply`.
+/// a `reapply`. Chybu čtení displejů vrátí jako text.
 fn read_and_apply(
     mtm: MainThreadMarker,
     store: Option<&Store>,
@@ -90,40 +111,64 @@ fn read_and_apply(
         Some(store) => apply_with(store, &setup, |id, path| {
             awp_macos::set_wallpaper(mtm, id, path).map_err(|e| e.to_string())
         }),
-        None => Applied::Unreadable("úložiště nejde najít".to_string()),
+        None => Applied::NoStore,
     };
     Ok((setup, applied))
 }
 
-/// Přečte sestavu a znovu nastaví její uložené řezy (po přepnutí plochy). Nic nevypisuje.
-pub fn reapply(mtm: MainThreadMarker, store: Option<&Store>) -> Applied {
+/// Řádek logu pro chybu čtení displejů.
+fn display_failure(text: &str) -> String {
+    format!("čtení displejů selhalo: {text}")
+}
+
+/// Přečte sestavu a znovu nastaví její uložené řezy (po přepnutí plochy). Nic nevypisuje,
+/// vrátí řádek logu pro neúspěch (`None` pro úspěch a neznámou sestavu).
+pub fn reapply(mtm: MainThreadMarker, store: Option<&Store>) -> Option<String> {
     match read_and_apply(mtm, store) {
-        Ok((_, applied)) => applied,
-        Err(e) => Applied::Unreadable(format!("čtení displejů selhalo: {e}")),
+        Ok((_, applied)) => applied.failure(),
+        Err(text) => Some(display_failure(&text)),
     }
 }
 
+/// Výsledek `sync`: pohled pro UI a řádek chyby, který `sync` vypsal.
+pub struct Synced {
+    /// Pohled pro UI (s `known`), nebo text chyby čtení displejů.
+    pub view: Result<SetupView, String>,
+    /// Vypsaný řádek chyby (`None`, když se žádná chyba nevypsala); slouží k naplnění paměti
+    /// chyb přepnutí plochy, aby se stejná chyba nevypsala znovu.
+    pub failure: Option<String>,
+}
+
 /// Přečte sestavu, nastaví její uložené řezy a vrátí pohled pro UI (s `known`).
-/// Chybu čtení displejů vypíše na stderr a vrátí jako text.
-pub fn sync(mtm: MainThreadMarker, store: Option<&Store>) -> Result<SetupView, String> {
-    let (setup, applied) = read_and_apply(mtm, store).inspect_err(|text| {
-        eprintln!("čtení displejů selhalo: {text}");
-    })?;
+/// Výsledek i chyby vypíše na stderr; chybu čtení displejů vrátí v pohledu jako text.
+pub fn sync(mtm: MainThreadMarker, store: Option<&Store>) -> Synced {
+    let (setup, applied) = match read_and_apply(mtm, store) {
+        Ok(read) => read,
+        Err(text) => {
+            let line = display_failure(&text);
+            eprintln!("{line}");
+            return Synced {
+                view: Err(text),
+                failure: Some(line),
+            };
+        }
+    };
     let mut view = setup_view(&setup);
-    if let Some(line) = applied.failure() {
+    let failure = applied.failure();
+    if let Some(line) = &failure {
         eprintln!("{line}");
     }
     match &applied {
         Applied::Set => eprintln!("pozadí sestavy {} nastaveno", view.name),
         Applied::Unknown => eprintln!("sestava {} je nová, pozadí se nemění", view.name),
-        Applied::Unreadable(_) | Applied::Failed(_) => {}
+        Applied::Unreadable(_) | Applied::NoStore | Applied::Failed(_) | Applied::PartlySet(_) => {}
     }
     view.known = applied.known();
-    view.problem = match applied {
-        Applied::Failed(text) => Some(text),
-        _ => None,
-    };
-    Ok(view)
+    view.problem = applied.problem();
+    Synced {
+        view: Ok(view),
+        failure,
+    }
 }
 
 #[cfg(test)]
@@ -224,8 +269,10 @@ mod tests {
     fn applied_known_rule() {
         assert!(Applied::Set.known());
         assert!(Applied::Failed("x".to_string()).known());
+        assert!(Applied::PartlySet("x".to_string()).known());
         assert!(!Applied::Unknown.known());
         assert!(!Applied::Unreadable("x".to_string()).known());
+        assert!(!Applied::NoStore.known());
     }
 
     #[test]
@@ -289,8 +336,8 @@ mod tests {
         });
         assert_eq!(calls.len(), 3);
         match applied {
-            Applied::Failed(text) => assert!(text.contains("obrazovka nenalezena"), "{text}"),
-            other => panic!("čekal jsem Failed, je {other:?}"),
+            Applied::PartlySet(text) => assert!(text.contains("obrazovka nenalezena"), "{text}"),
+            other => panic!("čekal jsem PartlySet, je {other:?}"),
         }
     }
 
@@ -305,6 +352,14 @@ mod tests {
         assert_eq!(
             Applied::Failed("y".into()).failure().as_deref(),
             Some("řezy sestavy nejde nastavit, pozadí se nemění: y")
+        );
+        assert_eq!(
+            Applied::PartlySet("z".into()).failure().as_deref(),
+            Some("pozadí sestavy nejde nastavit všem displejům: z")
+        );
+        assert_eq!(
+            Applied::NoStore.failure().as_deref(),
+            Some("úložiště nejde najít, pozadí se nemění")
         );
     }
 }

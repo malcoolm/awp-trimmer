@@ -35,9 +35,11 @@ Zamítnuté: zápis do `com.apple.wallpaper/Store/Index.plist` a restart Wallpap
 - **Přepnutí plochy:** na `SpaceChanged` aplikace v hlavním vlákně přečte aktuální sestavu
   a nastaví její uložené řezy všem displejům stejnou cestou jako po ustálení (vše, nebo nic).
   Menu, okno ani stav aktuální sestavy se nemění – sestava je táž.
-- **Během ustálení:** když běží odpočet ustálení po změně sestavy (`DisplaysChanged`/`Woke`),
-  `SpaceChanged` se ignoruje; při otevření víka a probuzení chodí spolu (bod 7, 18) a nastavení
-  po ustálení ho pokryje.
+- **Během ustálení:** nastavení po `SpaceChanged` se krátce odloží (200 ms) kvůli pořadí
+  událostí: při otevření víka a připojení monitoru přijde `SpaceChanged` 7–9 ms před dávkou
+  `DisplaysChanged` (bod 7, 9), při probuzení uprostřed ní (bod 18). Když po odložení běží
+  odpočet ustálení po změně sestavy (`DisplaysChanged`/`Woke`), přepnutí plochy se ignoruje
+  a nastavení po ustálení ho pokryje. Rychlá přepnutí za sebou se slijí do jednoho nastavení.
 - **Log:** úspěch po přepnutí plochy se nezapisuje (jinak by log rostl s každým přepnutím).
   Chyba (řezy chybí, `set_wallpaper` selže, nečitelný stav, čtení displejů) se zapíše, jen když
   se liší od poslední zapsané chyby přepnutí plochy; úspěch tuto paměť vynuluje. Neznámá

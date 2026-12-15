@@ -32,9 +32,12 @@ https://github.com/malcoolm/awp-trimmer/issues/11
 
 ## Review Focus
 
-1. Otevření víka / probuzení: `SpaceChanged` přijde spolu s dávkou `DisplaysChanged`
-   (macos-overeni body 7, 18) – nesmí nastavit řezy rozpadající se sestavy ani zdvojit výpis;
-   pokrývá test `pending_until_action_runs` (Task 1) a podmínka v Tasku 2.
+1. Otevření víka / připojení monitoru / probuzení: `SpaceChanged` přijde 7–9 ms před dávkou
+   `DisplaysChanged` (macos-overeni body 7, 9), při probuzení uprostřed ní (bod 18) – nesmí
+   nastavit řezy rozpadající se sestavy ani zdvojit výpis. Nastavení po přepnutí plochy se
+   proto odloží o `SPACE_DELAY` (200 ms, vlastní `Settle`) a teprve v hlavním vlákně se
+   zkontroluje `is_pending()` ustálení sestavy; pokrývá test `pending_until_action_runs`
+   (Task 1) a podmínka v Tasku 2.
 2. Chyba při každém přepnutí plochy (smazaný řez) nesmí zaplavit log; pokrývají testy `SpaceLog`
    (Task 1).
 3. Oprava řezu (`awp-probe slice`) po zapsané chybě: další chyba se musí znovu zapsat; pokrývá

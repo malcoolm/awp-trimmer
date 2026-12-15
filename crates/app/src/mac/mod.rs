@@ -27,9 +27,9 @@ pub fn run() {
         .setup(|app| {
             let mtm = MainThreadMarker::new().expect("setup běží v hlavním vlákně");
             // Hlídat se začíná před prvním čtením, aby se neztratila změna mezi nimi.
-            // `refresh` běží jen přes `run_on_main_thread`, tedy až po návratu ze `setup`
-            // (to běží v hlavním vlákně), kdy už jsou `AppStore`, `CurrentSetup` i `TrayMenu`
-            // ve stavu.
+            // `refresh` i nastavení po přepnutí plochy běží jen přes `run_on_main_thread`,
+            // tedy až po návratu ze `setup` (to běží v hlavním vlákně), kdy už jsou
+            // `AppStore`, `CurrentSetup` i `TrayMenu` ve stavu.
             watch::start(app.handle(), mtm);
             let store = match awp_macos::app_support_dir() {
                 Ok(dir) => Some(Store::new(dir)),
@@ -39,7 +39,10 @@ pub fn run() {
                 }
             };
             // Pozadí známé sestavy se nastaví hned při startu, bez čekání na událost.
-            let current = sync(mtm, store.as_ref());
+            let synced = sync(mtm, store.as_ref());
+            // Chyba vypsaná při startu se po přepnutí plochy nevypíše znovu.
+            watch::seed_space_log(synced.failure);
+            let current = synced.view;
             let tray = create_tray(app, &current)?;
             app.manage(AppStore(store));
             app.manage(CurrentSetup(Mutex::new(current)));

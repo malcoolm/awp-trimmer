@@ -49,4 +49,13 @@ mod tests {
         assert_eq!(log.report(None), None);
         assert_eq!(log.report(Some("a".into())).as_deref(), Some("a"));
     }
+
+    #[test]
+    fn space_log_seeded_line_silences_same_report() {
+        // `refresh` a start zapíšou do čerstvé paměti řádek, který `sync` vypsal; stejná
+        // chyba po přepnutí plochy se pak už nevypíše.
+        let mut log = SpaceLog::default();
+        log.report(Some("a".into()));
+        assert_eq!(log.report(Some("a".into())), None);
+    }
 }
