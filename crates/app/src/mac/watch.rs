@@ -23,7 +23,7 @@ thread_local! {
     /// a musí žít po celou dobu běhu aplikace: jeho zrušením by hlídání skončilo.
     static WATCHER: RefCell<Option<Watcher>> = const { RefCell::new(None) };
     /// Paměť poslední chyby při přepnutí plochy; notifikace chodí v hlavním vlákně.
-    static SPACE_LOG: RefCell<SpaceLog> = RefCell::new(SpaceLog::default());
+    static SPACE_LOG: RefCell<SpaceLog> = RefCell::default();
 }
 
 /// Začne hlídat změny displejů a probuzení; po ustálení zavolá v hlavním vlákně `refresh`.
@@ -68,6 +68,8 @@ pub fn start(app: &AppHandle, mtm: MainThreadMarker) {
 /// Přečte sestavu, nastaví její uložené řezy, uloží ji do stavu, obnoví menu a oznámí změnu
 /// oknu.
 pub(super) fn refresh(app: &AppHandle, mtm: MainThreadMarker) {
+    // Po obnovení sestavy se paměť chyb přepnutí plochy začíná znovu; `sync` vypisuje sám.
+    SPACE_LOG.with(|log| *log.borrow_mut() = SpaceLog::default());
     let current = sync(mtm, app.state::<AppStore>().0.as_ref());
     app.state::<TrayMenu>().show(&current);
     *app.state::<CurrentSetup>()
