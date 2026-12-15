@@ -94,13 +94,16 @@ Pak se na nástěnce přesune do **Připraveno**.
 Vydávat lze i během sprintu, jakmile je story hotová. Na konci sprintu se vydá jen to, co
 ještě nevyšlo.
 
-1. Zvýšit `version` v `Cargo.toml` (nové funkce → minor, jen opravy → patch).
+1. Zvýšit `version` v `[workspace.package]` (`Cargo.toml`; nové funkce → minor, jen opravy →
+   patch) a obnovit `Cargo.lock` (`cargo xtask check` s `--locked` jinak selže).
 2. Kontrolní body v `docs/testing-sestavy.md` pro story sprintu.
-3. Vydání: commit se zvýšenou `version` v `[workspace.package]` pushnout a počkat na zelené
-   kontroly. Pak `git tag -a vX.Y.Z -m "<poznámky>"` (nebo bez `-m` v editoru; poznámky se
-   sestaví z uzavřených story) a `git push origin vX.Y.Z`. Workflow „Vydání“ znovu spustí
-   všechny kontroly (Ubuntu, macOS, Windows), sestaví zip a vytvoří GitHub Release; tag musí být anotovaný, mít neprázdný text
-   a odpovídat verzi. Zkontrolovat Release (zip, poznámky) a zip stáhnout.
+3. Vydání: commit se zvýšenou `version` pushnout a počkat na zelené kontroly. Pak poznámky
+   (sestavené z uzavřených story) uložit do souboru `poznamky.md` a vytvořit tag
+   `git tag -a --cleanup=verbatim vX.Y.Z -F poznamky.md` (bez `--cleanup=verbatim` git zahodí
+   řádky začínající `#`, tedy i nadpisy Markdownu) a `git push origin vX.Y.Z`. Workflow
+   „Vydání“ znovu spustí všechny kontroly (Ubuntu, macOS, Windows), sestaví zip a vytvoří
+   GitHub Release; tag musí být anotovaný, mít neprázdný text a odpovídat verzi.
+   Zkontrolovat Release (zip, poznámky) a zip stáhnout.
 4. Krátké ohlédnutí: co nestihneme se vrací do backlogu (stav **Připraveno**), co se naučilo
    se zapíše sem do procesu.
 5. Komentář v uzavřených uživatelských hlášeních: ve které verzi je změna.

@@ -4,12 +4,12 @@ Utilita pro macOS, která nakrájí širokoúhlý wallpaper na části pro jedno
 aby obrázek přes všechny monitory plynule navazoval, a nakrájené části sama nastaví jako
 pozadí správných monitorů.
 
-**Stav:** ve vývoji, první vydání je [v0.2.0](https://github.com/malcoolm/awp-trimmer/releases).
+**Stav:** ve vývoji; nejnovější vydání je na stránce [Releases](https://github.com/malcoolm/awp-trimmer/releases).
 
 ## Instalace
 
-1. Na stránce [Releases](https://github.com/malcoolm/awp-trimmer/releases) stáhněte
-   `AWP-Trimmer-<verze>-arm64.zip` a rozbalte ho.
+1. Na stránce [Releases](https://github.com/malcoolm/awp-trimmer/releases) otevřete
+   nejnovější vydání, stáhněte z něj `AWP-Trimmer-<verze>-arm64.zip` a rozbalte ho.
 2. Přesuňte „AWP Trimmer“ do složky Aplikace.
 3. Při prvním spuštění macOS aplikaci zablokuje (není podepsaná certifikátem vývojáře).
    Otevřete Nastavení systému → Soukromí a zabezpečení, dole u zprávy o zablokované
@@ -17,9 +17,9 @@ pozadí správných monitorů.
    i přes Ctrl+klik → Otevřít; od macOS 15 je jediná cesta Nastavení systému.)
 4. Aplikace běží v liště (ikona v Docku není), ukončuje se z menu v liště.
 
-Co verze 0.2.0 umí: lišta ukazuje aktuální sestavu monitorů, uložené řezy se po změně sestavy
+Co aplikace zatím umí: lišta ukazuje aktuální sestavu monitorů, uložené řezy se po změně sestavy
 nastaví automaticky a na všech plochách. Řezy zatím vznikají jen nástrojem `awp-probe`
-ze zdrojů (viz Vývoj); knihovna wallpaperů a editor přijdou později.
+ze zdrojů (příkaz `slice` ve Vývoji níže); knihovna wallpaperů a editor přijdou později.
 
 ### Známá omezení
 
@@ -35,7 +35,10 @@ Potřeba je Rust přes `rustup` (verzi zafixuje `rust-toolchain.toml`) a `cargo-
 ```
 cargo xtask check                                       # clippy, cargo deny, testy
 cargo run -p awp-macos --example awp-probe -- list      # displeje, jak je vidí aplikace
+cargo run -p awp-macos --release --example awp-probe -- slice <obrázek>   # nakrájí obrázek pro aktuální sestavu
 ```
+
+Příkaz `slice` potřebuje klon repozitáře a Rust.
 
 ### Spuštění aplikace při vývoji
 

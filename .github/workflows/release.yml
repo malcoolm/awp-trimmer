@@ -2,8 +2,9 @@ name: Vydání
 
 # Na tag verze (v*) znovu spustí všechny kontroly (Ubuntu, macOS i Windows), sestaví zip
 # aplikace (`cargo xtask dist`) a vytvoří GitHub Release s poznámkami z textu anotovaného tagu.
-# Aplikace je zatím podepsaná jen ad-hoc. Podpis Developer ID (a notarizace) se doplní
-# nastavením `AWP_SIGN_IDENTITY` (+ notarizace) v kroku „Sestavení aplikace“ (dist).
+# Aplikace je zatím podepsaná jen ad-hoc. Developer ID: importovat certifikát do klíčenky,
+# nastavit `AWP_SIGN_IDENTITY`, v `dist::sign_steps` přidat `--options runtime --timestamp`
+# a před balením krok notarizace.
 on:
   push:
     tags: ["v*"]

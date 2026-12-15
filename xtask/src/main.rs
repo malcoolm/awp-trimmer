@@ -44,7 +44,8 @@ fn main() -> Result<()> {
     }
 }
 
-/// Jeden krok úlohy: program, argumenty a podadresář kořene, kde se spustí (`""` = kořen).
+/// Jeden krok úlohy: program, argumenty a adresář, kde se spustí: relativní ke kořeni
+/// (`""` = kořen) nebo absolutní.
 #[derive(Debug, PartialEq)]
 struct Step {
     program: String,

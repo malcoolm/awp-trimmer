@@ -89,7 +89,7 @@ Příprava: macOS s Apple Silicon, nainstalovaný Trunk, zvýšená `version`, z
 |---|---|---|---|
 | 1 | spustím `cargo xtask dist` | v `target/dist/` je zip a `codesign -dv` na aplikaci hlásí adhoc | |
 | 2 | pushnu anotovaný tag `vX.Y.Z` | workflow „Vydání“ projde, Release má zip a poznámky z tagu | |
-| 3 | stáhnu zip prohlížečem na jiném Macu (nebo pod jiným uživatelem), rozbalím, přesunu do Aplikací a spustím | macOS aplikaci zablokuje | |
+| 3 | stáhnu zip prohlížečem na jiném Macu (nebo pod jiným uživatelem), rozbalím, přesunu do Aplikací a spustím | macOS aplikaci zablokuje (do Výsledku zapsat, který případ a jaká verze macOS; nejlépe macOS 15+, kde je „Přesto otevřít“ jediná cesta) | |
 | 4 | povolím ji v Soukromí a zabezpečení → „Přesto otevřít“ | aplikace je v liště, ikona v Docku není | |
-| 5 | v menu zvolím Otevřít AWP Trimmer | okno ukazuje sestavu (UI je vložené v binárce) | |
+| 5 | v menu zvolím Otevřít AWP Trimmer | okno ukazuje sestavu | |
 | 6 | aplikaci ukončím a spustím znovu | spustí se bez dotazu | |

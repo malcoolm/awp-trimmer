@@ -342,5 +342,11 @@ mod tests {
                 Phase::Zip
             ]
         );
+        // Podpis až po doplnění všech souborů, zip až po podpisu.
+        let pos = |p: Phase| PHASES.iter().position(|x| *x == p).unwrap();
+        assert!(pos(Phase::Sign) > pos(Phase::Icon));
+        assert!(pos(Phase::Sign) > pos(Phase::Assemble));
+        assert!(pos(Phase::Zip) > pos(Phase::Sign));
+        assert_eq!(pos(Phase::Zip), PHASES.len() - 1);
     }
 }
