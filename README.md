@@ -10,11 +10,13 @@ pozadí správných monitorů.
 
 1. Na stránce [Releases](https://github.com/malcoolm/awp-trimmer/releases) otevřete
    nejnovější vydání, stáhněte z něj `AWP-Trimmer-<verze>-arm64.zip` a rozbalte ho.
-2. Přesuňte „AWP Trimmer“ do složky Aplikace.
+2. Přesuňte „AWP Trimmer“ do složky Aplikace. Ve standardním (neadministrátorském) účtu
+   to vyžaduje heslo správce; aplikace jde spustit i přímo ze složky Stažené.
 3. Při prvním spuštění macOS aplikaci zablokuje (není podepsaná certifikátem vývojáře).
    Otevřete Nastavení systému → Soukromí a zabezpečení, dole u zprávy o zablokované
-   aplikaci klikněte na „Přesto otevřít“ a potvrďte heslem. (Na macOS 14 jde aplikaci povolit
-   i přes Ctrl+klik → Otevřít; od macOS 15 je jediná cesta Nastavení systému.)
+   aplikaci klikněte na „Přesto otevřít“ a potvrďte heslem (ve standardním účtu heslem
+   správce). (Na macOS 14 jde aplikaci povolit i přes Ctrl+klik → Otevřít; od macOS 15 je
+   jediná cesta Nastavení systému.)
 4. Aplikace běží v liště (ikona v Docku není), ukončuje se z menu v liště.
 
 Co aplikace zatím umí: lišta ukazuje aktuální sestavu monitorů, uložené řezy se po změně sestavy

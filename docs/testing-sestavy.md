@@ -87,9 +87,9 @@ Příprava: macOS s Apple Silicon, nainstalovaný Trunk, zvýšená `version`, z
 
 | # | Když … | pak … | Výsledek |
 |---|---|---|---|
-| 1 | spustím `cargo xtask dist` | v `target/dist/` je zip a `codesign -dv` na aplikaci hlásí adhoc | |
-| 2 | pushnu anotovaný tag `vX.Y.Z` | workflow „Vydání“ projde, Release má zip a poznámky z tagu | |
-| 3 | stáhnu zip prohlížečem na jiném Macu (nebo pod jiným uživatelem), rozbalím, přesunu do Aplikací a spustím | macOS aplikaci zablokuje (do Výsledku zapsat, který případ a jaká verze macOS; nejlépe macOS 15+, kde je „Přesto otevřít“ jediná cesta) | |
-| 4 | povolím ji v Soukromí a zabezpečení → „Přesto otevřít“ | aplikace je v liště, ikona v Docku není | |
-| 5 | v menu zvolím Otevřít AWP Trimmer | okno ukazuje sestavu | |
-| 6 | aplikaci ukončím a spustím znovu | spustí se bez dotazu | |
+| 1 | spustím `cargo xtask dist` | v `target/dist/` je zip a `codesign -dv` na aplikaci hlásí adhoc | OK (2026-12-15) |
+| 2 | pushnu anotovaný tag `vX.Y.Z` | workflow „Vydání“ projde, Release má zip a poznámky z tagu | OK (2026-12-15), v0.2.0 |
+| 3 | stáhnu zip prohlížečem na jiném Macu (nebo pod jiným uživatelem), rozbalím, přesunu do Aplikací a spustím | macOS aplikaci zablokuje (do Výsledku zapsat, který případ a jaká verze macOS; nejlépe macOS 15+, kde je „Přesto otevřít“ jediná cesta) | OK (2026-12-15): macOS 27.3, druhý standardní uživatel na stejném Macu, Safari; zablokováno jako neověřená aplikace. Přesun do Aplikací vyžaduje heslo správce, bez něj aplikace běží i ze Stažených |
+| 4 | povolím ji v Soukromí a zabezpečení → „Přesto otevřít“ | aplikace je v liště, ikona v Docku není | OK (2026-12-15): „Přesto otevřít“ vyžaduje heslo správce |
+| 5 | v menu zvolím Otevřít AWP Trimmer | okno ukazuje sestavu | OK (2026-12-15): nový uživatel bez řezů, okno ukazuje nápovědu „Pro tuto sestavu zatím nejsou řezy“ |
+| 6 | aplikaci ukončím a spustím znovu | spustí se bez dotazu | OK (2026-12-15) |
