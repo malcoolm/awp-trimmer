@@ -1,26 +1,30 @@
 //! Ikona v liště s menu: název sestavy (neaktivní), u neznámé sestavy „Nová sestava –
-//! nastavit“, Otevřít AWP Trimmer, Ukončit.
+//! nastavit“, Otevřít AWP Trimmer, Spouštět po přihlášení (zaškrtávací), Ukončit.
 
 use awp_core::view::SetupView;
-use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
-use tauri::tray::TrayIconBuilder;
+use tauri::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tauri::tray::{TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{App, AppHandle, Manager, Wry, include_image};
 
-use awp_macos::MainThreadMarker;
+use awp_macos::{LoginItem, MainThreadMarker, open_login_items_settings, set_login_item};
 
 use super::current::{menu_label, offer_new_setup};
+use super::login::{LoginClick, login_click, login_menu, read_login};
 use super::watch::refresh;
 
 /// Id položky „Nová sestava – nastavit“.
 const NEW_SETUP_ID: &str = "nastavit";
 /// Pozice položky „Nová sestava – nastavit“: hned pod názvem sestavy.
 const NEW_SETUP_POSITION: usize = 1;
+/// Id položky „Spouštět po přihlášení“.
+const LOGIN_ID: &str = "po-prihlaseni";
 
 /// Menu v liště; ve stavu Tauri, aby šlo po změně sestavy přepsat.
 pub struct TrayMenu {
     menu: Menu<Wry>,
     setup: MenuItem<Wry>,
     new_setup: MenuItem<Wry>,
+    login: CheckMenuItem<Wry>,
 }
 
 impl TrayMenu {
@@ -41,6 +45,21 @@ impl TrayMenu {
             eprintln!("úprava položky „Nová sestava – nastavit“ selhala: {e}");
         }
     }
+
+    /// Nastaví položku „Spouštět po přihlášení“ podle skutečného stavu v systému.
+    pub fn show_login(&self) {
+        let (availability, status) = read_login();
+        let look = login_menu(availability, status);
+        for result in [
+            self.login.set_text(look.text),
+            self.login.set_enabled(look.enabled),
+            self.login.set_checked(look.checked),
+        ] {
+            if let Err(e) = result {
+                eprintln!("úprava položky „Spouštět po přihlášení“ selhala: {e}");
+            }
+        }
+    }
 }
 
 /// Vytvoří ikonu v liště a ukáže v menu sestavu `current`.
@@ -54,6 +73,14 @@ pub fn create_tray(app: &App, current: &Result<SetupView, String>) -> tauri::Res
         None::<&str>,
     )?;
     let open = MenuItem::with_id(app, "otevrit", "Otevřít AWP Trimmer", true, None::<&str>)?;
+    let login = CheckMenuItem::with_id(
+        app,
+        LOGIN_ID,
+        "Spouštět po přihlášení",
+        true,
+        false,
+        None::<&str>,
+    )?;
     let quit = MenuItem::with_id(app, "ukoncit", "Ukončit", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
@@ -61,6 +88,7 @@ pub fn create_tray(app: &App, current: &Result<SetupView, String>) -> tauri::Res
             &setup,
             &PredefinedMenuItem::separator(app)?,
             &open,
+            &login,
             &PredefinedMenuItem::separator(app)?,
             &quit,
         ],
@@ -71,13 +99,16 @@ pub fn create_tray(app: &App, current: &Result<SetupView, String>) -> tauri::Res
         .show_menu_on_left_click(true)
         .menu(&menu)
         .on_menu_event(on_menu_event)
+        .on_tray_icon_event(on_tray_icon_event)
         .build(app)?;
     let tray = TrayMenu {
         menu,
         setup,
         new_setup,
+        login,
     };
     tray.show(current);
+    tray.show_login();
     Ok(tray)
 }
 
@@ -93,8 +124,49 @@ fn on_menu_event(app: &AppHandle, event: MenuEvent) {
             }
             open_window(app);
         }
+        LOGIN_ID => toggle_login(app),
         "ukoncit" => app.exit(0),
         _ => {}
+    }
+}
+
+/// Před otevřením menu (najetí na ikonu, kliknutí) obnoví „Spouštět po přihlášení“, aby
+/// ukazovalo i změnu z Nastavení systému.
+fn on_tray_icon_event(tray: &TrayIcon, event: TrayIconEvent) {
+    if matches!(
+        event,
+        TrayIconEvent::Enter { .. } | TrayIconEvent::Click { .. }
+    ) {
+        show_login(tray.app_handle());
+    }
+}
+
+/// Provede akci podle stavu položky; zaškrtnutí pak vždy srovná podle systému (Tauri ho
+/// po kliknutí přepne samo, i když změna selhala).
+fn toggle_login(app: &AppHandle) {
+    let (availability, status) = read_login();
+    let result = match login_click(availability, status) {
+        LoginClick::Register => set_login_item(true).map(|after| {
+            if after == LoginItem::NeedsApproval {
+                open_login_items_settings();
+            }
+        }),
+        LoginClick::Unregister => set_login_item(false).map(|_| ()),
+        LoginClick::OpenSettings => {
+            open_login_items_settings();
+            Ok(())
+        }
+        LoginClick::Nothing => Ok(()),
+    };
+    if let Err(e) = result {
+        eprintln!("spouštění po přihlášení nejde změnit: {e}");
+    }
+    show_login(app);
+}
+
+fn show_login(app: &AppHandle) {
+    if let Some(tray) = app.try_state::<TrayMenu>() {
+        tray.show_login();
     }
 }
 

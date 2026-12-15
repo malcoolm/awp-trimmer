@@ -1,6 +1,7 @@
 //! Aplikace v liště (Tauri): stav aktuální sestavy, ikona s menu, okno a hlídání změn.
 
 pub mod current;
+pub mod login;
 pub mod settle;
 pub mod space;
 pub mod sync;
