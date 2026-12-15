@@ -23,8 +23,13 @@ pub enum LoginClick {
 }
 
 /// Podoba položky: zaškrtnutá jen při skutečně zapnutém spouštění; nedostupná je neaktivní
-/// s důvodem v textu.
-pub fn login_menu(availability: Result<(), LoginUnavailable>, status: LoginItem) -> LoginMenu {
+/// s důvodem v textu. `failed`: poslední změna z menu selhala (důvod je na stderr); ukáže se
+/// v textu, dokud spouštění není zapnuté.
+pub fn login_menu(
+    availability: Result<(), LoginUnavailable>,
+    status: LoginItem,
+    failed: bool,
+) -> LoginMenu {
     let unavailable = |text| LoginMenu {
         text,
         enabled: false,
@@ -37,15 +42,25 @@ pub fn login_menu(availability: Result<(), LoginUnavailable>, status: LoginItem)
         (Err(LoginUnavailable::NotBundle), _) => {
             unavailable("Spouštět po přihlášení (jen v sestavené aplikaci)")
         }
+        (Ok(()), LoginItem::On) => LoginMenu {
+            text: LABEL,
+            enabled: true,
+            checked: true,
+        },
+        (Ok(()), _) if failed => LoginMenu {
+            text: "Spouštět po přihlášení – změna selhala",
+            enabled: true,
+            checked: false,
+        },
         (Ok(()), LoginItem::NeedsApproval) => LoginMenu {
             text: "Spouštět po přihlášení – povolit v Nastavení",
             enabled: true,
             checked: false,
         },
-        (Ok(()), status) => LoginMenu {
+        (Ok(()), LoginItem::Off) => LoginMenu {
             text: LABEL,
             enabled: true,
-            checked: status == LoginItem::On,
+            checked: false,
         },
     }
 }
@@ -84,7 +99,7 @@ mod tests {
     #[test]
     fn menu_when_on() {
         assert_eq!(
-            login_menu(OK, LoginItem::On),
+            login_menu(OK, LoginItem::On, false),
             LoginMenu {
                 text: "Spouštět po přihlášení",
                 enabled: true,
@@ -96,7 +111,7 @@ mod tests {
     #[test]
     fn menu_when_off() {
         assert_eq!(
-            login_menu(OK, LoginItem::Off),
+            login_menu(OK, LoginItem::Off, false),
             LoginMenu {
                 text: "Spouštět po přihlášení",
                 enabled: true,
@@ -108,7 +123,7 @@ mod tests {
     #[test]
     fn menu_when_needs_approval() {
         assert_eq!(
-            login_menu(OK, LoginItem::NeedsApproval),
+            login_menu(OK, LoginItem::NeedsApproval, false),
             LoginMenu {
                 text: "Spouštět po přihlášení – povolit v Nastavení",
                 enabled: true,
@@ -120,7 +135,7 @@ mod tests {
     #[test]
     fn menu_for_translocated() {
         assert_eq!(
-            login_menu(Err(LoginUnavailable::Translocated), LoginItem::On),
+            login_menu(Err(LoginUnavailable::Translocated), LoginItem::On, false),
             LoginMenu {
                 text: "Spouštět po přihlášení (nejdřív přesuňte do Aplikací)",
                 enabled: false,
@@ -132,7 +147,7 @@ mod tests {
     #[test]
     fn menu_for_dev_build() {
         assert_eq!(
-            login_menu(Err(LoginUnavailable::NotBundle), LoginItem::Off),
+            login_menu(Err(LoginUnavailable::NotBundle), LoginItem::Off, false),
             LoginMenu {
                 text: "Spouštět po přihlášení (jen v sestavené aplikaci)",
                 enabled: false,
@@ -168,8 +183,32 @@ mod tests {
     }
 
     #[test]
-    fn menu_follows_status_not_click() {
-        // Registrace selhala: stav zůstal Off, položka se odškrtne, i když ji Tauri po kliknutí zaškrtlo.
-        assert!(!login_menu(OK, LoginItem::Off).checked);
+    fn menu_after_failed_change() {
+        assert_eq!(
+            login_menu(OK, LoginItem::Off, true),
+            LoginMenu {
+                text: "Spouštět po přihlášení – změna selhala",
+                enabled: true,
+                checked: false
+            }
+        );
+    }
+
+    #[test]
+    fn failure_hidden_once_on() {
+        assert_eq!(
+            login_menu(OK, LoginItem::On, true).text,
+            "Spouštět po přihlášení"
+        );
+        assert!(login_menu(OK, LoginItem::On, true).checked);
+    }
+
+    #[test]
+    fn failure_hidden_when_unavailable() {
+        assert!(
+            !login_menu(Err(LoginUnavailable::NotBundle), LoginItem::Off, true)
+                .text
+                .contains("selhala")
+        );
     }
 }

@@ -1,6 +1,8 @@
 //! Ikona v liště s menu: název sestavy (neaktivní), u neznámé sestavy „Nová sestava –
 //! nastavit“, Otevřít AWP Trimmer, Spouštět po přihlášení (zaškrtávací), Ukončit.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use awp_core::view::SetupView;
 use tauri::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tauri::tray::{TrayIcon, TrayIconBuilder, TrayIconEvent};
@@ -25,6 +27,8 @@ pub struct TrayMenu {
     setup: MenuItem<Wry>,
     new_setup: MenuItem<Wry>,
     login: CheckMenuItem<Wry>,
+    /// Poslední změna spouštění po přihlášení z menu selhala.
+    login_failed: AtomicBool,
 }
 
 impl TrayMenu {
@@ -49,7 +53,11 @@ impl TrayMenu {
     /// Nastaví položku „Spouštět po přihlášení“ podle skutečného stavu v systému.
     pub fn show_login(&self) {
         let (availability, status) = read_login();
-        let look = login_menu(availability, status);
+        let look = login_menu(
+            availability,
+            status,
+            self.login_failed.load(Ordering::Relaxed),
+        );
         for result in [
             self.login.set_text(look.text),
             self.login.set_enabled(look.enabled),
@@ -106,6 +114,7 @@ pub fn create_tray(app: &App, current: &Result<SetupView, String>) -> tauri::Res
         setup,
         new_setup,
         login,
+        login_failed: AtomicBool::new(false),
     };
     tray.show(current);
     tray.show_login();
@@ -131,7 +140,9 @@ fn on_menu_event(app: &AppHandle, event: MenuEvent) {
 }
 
 /// Před otevřením menu (najetí na ikonu, kliknutí) obnoví „Spouštět po přihlášení“, aby
-/// ukazovalo i změnu z Nastavení systému.
+/// ukazovalo i změnu z Nastavení systému. Při otevření lišty z klávesnice (Ctrl+F8,
+/// VoiceOver) žádná z těchto událostí nepřijde a položka může ukazovat stav z posledního
+/// najetí myší; Tauri událost „menu se otevírá“ nenabízí.
 fn on_tray_icon_event(tray: &TrayIcon, event: TrayIconEvent) {
     if matches!(
         event,
@@ -158,10 +169,13 @@ fn toggle_login(app: &AppHandle) {
         }
         LoginClick::Nothing => Ok(()),
     };
-    if let Err(e) = result {
+    if let Err(e) = &result {
         eprintln!("spouštění po přihlášení nejde změnit: {e}");
     }
-    show_login(app);
+    if let Some(tray) = app.try_state::<TrayMenu>() {
+        tray.login_failed.store(result.is_err(), Ordering::Relaxed);
+        tray.show_login();
+    }
 }
 
 fn show_login(app: &AppHandle) {
