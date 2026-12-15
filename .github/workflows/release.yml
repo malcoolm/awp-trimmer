@@ -1,7 +1,7 @@
 name: Vydání
 
-# Na tag verze (v*) znovu spustí kontroly, sestaví zip aplikace (`cargo xtask dist`)
-# a vytvoří GitHub Release s poznámkami z textu anotovaného tagu.
+# Na tag verze (v*) znovu spustí všechny kontroly (Ubuntu, macOS i Windows), sestaví zip
+# aplikace (`cargo xtask dist`) a vytvoří GitHub Release s poznámkami z textu anotovaného tagu.
 # Aplikace je zatím podepsaná jen ad-hoc. Podpis Developer ID (a notarizace) se doplní
 # nastavením `AWP_SIGN_IDENTITY` (+ notarizace) v kroku „Sestavení aplikace“ (dist).
 on:
@@ -18,8 +18,15 @@ jobs:
     permissions:
       contents: read
 
+  os-checks:
+    uses: ./.github/workflows/os-checks.yml
+    with:
+      ref: ${{ github.ref }}
+    permissions:
+      contents: read
+
   release:
-    needs: checks
+    needs: [checks, os-checks]
     runs-on: macos-latest
     permissions:
       contents: write
@@ -27,12 +34,14 @@ jobs:
       - uses: actions/checkout@v7
       - name: Načtení tagů (anotace)
         run: git fetch --force --tags
+      - name: Rust (verze z rust-toolchain.toml)
+        run: rustup toolchain install
       - name: Tag a verze
         shell: bash
         run: |
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
-          if [ "$(git cat-file -t "$TAG")" != "tag" ]; then
+          if [ "$(git cat-file -t "refs/tags/$TAG")" != "tag" ]; then
             echo "::error::Tag $TAG musí být anotovaný (git tag -a)"
             exit 1
           fi
@@ -42,14 +51,12 @@ jobs:
             echo "::error::Tag $TAG neodpovídá verzi v$VERSION v Cargo.toml"
             exit 1
           fi
-          git tag -l --format='%(contents)' "$TAG" > "$RUNNER_TEMP/notes.md"
+          git for-each-ref --format='%(contents)' "refs/tags/$TAG" > "$RUNNER_TEMP/notes.md"
           if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
             echo "::error::Tag $TAG musí mít neprázdný text (poznámky k vydání)"
             exit 1
           fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-      - name: Rust (verze z rust-toolchain.toml)
-        run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:

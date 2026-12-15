@@ -3,6 +3,12 @@ name: Kontroly na všech OS
 # macOS: plná kontrola včetně awp-macos (aplikace je jen pro Mac). Windows: awp-core a xtask
 # se nemají vázat na jeden OS.
 on:
+  workflow_call:
+    inputs:
+      ref:
+        description: "Co kontrolovat (např. refs/tags/v0.1.0); prázdné = commit, který workflow spustil"
+        type: string
+        default: ""
   push:
     branches: [main]
   pull_request:
@@ -23,6 +29,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
       - name: Rust (verze z rust-toolchain.toml)
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3

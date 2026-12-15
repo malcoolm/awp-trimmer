@@ -99,7 +99,7 @@ ještě nevyšlo.
 3. Vydání: commit se zvýšenou `version` v `[workspace.package]` pushnout a počkat na zelené
    kontroly. Pak `git tag -a vX.Y.Z -m "<poznámky>"` (nebo bez `-m` v editoru; poznámky se
    sestaví z uzavřených story) a `git push origin vX.Y.Z`. Workflow „Vydání“ znovu spustí
-   kontroly, sestaví zip a vytvoří GitHub Release; tag musí být anotovaný, mít neprázdný text
+   všechny kontroly (Ubuntu, macOS, Windows), sestaví zip a vytvoří GitHub Release; tag musí být anotovaný, mít neprázdný text
    a odpovídat verzi. Zkontrolovat Release (zip, poznámky) a zip stáhnout.
 4. Krátké ohlédnutí: co nestihneme se vrací do backlogu (stav **Připraveno**), co se naučilo
    se zapíše sem do procesu.
