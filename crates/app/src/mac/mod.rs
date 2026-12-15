@@ -2,6 +2,7 @@
 
 pub mod current;
 pub mod settle;
+pub mod space;
 pub mod sync;
 pub mod tray;
 pub mod watch;

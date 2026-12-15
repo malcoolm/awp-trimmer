@@ -26,10 +26,23 @@ impl Applied {
     pub fn known(&self) -> bool {
         matches!(self, Applied::Set | Applied::Failed(_))
     }
+
+    /// Řádek logu pro neúspěch; `None` pro `Set` a `Unknown`.
+    pub fn failure(&self) -> Option<String> {
+        match self {
+            Applied::Unreadable(text) => Some(format!(
+                "stav aplikace nejde přečíst, pozadí se nemění: {text}"
+            )),
+            Applied::Failed(text) => Some(format!(
+                "řezy sestavy nejde nastavit, pozadí se nemění: {text}"
+            )),
+            Applied::Set | Applied::Unknown => None,
+        }
+    }
 }
 
 /// Nastaví uložené řezy sestavě přes `set`. Řezy se hledají vše, nebo nic; chyba `set`
-/// u jednoho displeje ostatní nezastaví. Chyby vypíše na stderr.
+/// u jednoho displeje ostatní nezastaví. Nic nevypisuje, chyby vrací v `Applied`.
 pub fn apply_with(
     store: &Store,
     setup: &Setup,
@@ -38,9 +51,7 @@ pub fn apply_with(
     let state = match store.load() {
         Ok(state) => state,
         Err(e) => {
-            let text = e.to_string();
-            eprintln!("stav aplikace nejde přečíst, pozadí se nemění: {text}");
-            return Applied::Unreadable(text);
+            return Applied::Unreadable(e.to_string());
         }
     };
     let Some(stored) = state.find(&setup.id()) else {
@@ -49,19 +60,15 @@ pub fn apply_with(
     let assignments = match store.assignments(setup, stored) {
         Ok(assignments) => assignments,
         Err(e) => {
-            let text = e.to_string();
-            eprintln!("řezy sestavy nejde nastavit, pozadí se nemění: {text}");
-            return Applied::Failed(text);
+            return Applied::Failed(e.to_string());
         }
     };
     let errors: Vec<String> = assignments
         .iter()
         .filter_map(|a| {
-            set(a.system_id, &a.path).err().map(|e| {
-                let text = format!("pozadí displeje {} nejde nastavit: {e}", a.system_id);
-                eprintln!("{text}");
-                text
-            })
+            set(a.system_id, &a.path)
+                .err()
+                .map(|e| format!("pozadí displeje {} nejde nastavit: {e}", a.system_id))
         })
         .collect();
     if errors.is_empty() {
@@ -84,13 +91,12 @@ pub fn sync(mtm: MainThreadMarker, store: Option<&Store>) -> Result<SetupView, S
         Some(store) => apply_with(store, &setup, |id, path| {
             awp_macos::set_wallpaper(mtm, id, path).map_err(|e| e.to_string())
         }),
-        None => {
-            let text = "úložiště nejde najít".to_string();
-            eprintln!("{text}, pozadí se nemění");
-            Applied::Unreadable(text)
-        }
+        None => Applied::Unreadable("úložiště nejde najít".to_string()),
     };
     let mut view = setup_view(&setup);
+    if let Some(line) = applied.failure() {
+        eprintln!("{line}");
+    }
     match &applied {
         Applied::Set => eprintln!("pozadí sestavy {} nastaveno", view.name),
         Applied::Unknown => eprintln!("sestava {} je nová, pozadí se nemění", view.name),
@@ -270,5 +276,19 @@ mod tests {
             Applied::Failed(text) => assert!(text.contains("obrazovka nenalezena"), "{text}"),
             other => panic!("čekal jsem Failed, je {other:?}"),
         }
+    }
+
+    #[test]
+    fn describe_failure_texts() {
+        assert_eq!(Applied::Set.failure(), None);
+        assert_eq!(Applied::Unknown.failure(), None);
+        assert_eq!(
+            Applied::Unreadable("x".into()).failure().as_deref(),
+            Some("stav aplikace nejde přečíst, pozadí se nemění: x")
+        );
+        assert_eq!(
+            Applied::Failed("y".into()).failure().as_deref(),
+            Some("řezy sestavy nejde nastavit, pozadí se nemění: y")
+        );
     }
 }

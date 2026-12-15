@@ -17,6 +17,8 @@ use std::time::Duration;
 pub struct Settle {
     delay: Duration,
     generation: Arc<AtomicU64>,
+    /// Generace posledního spuštění, jehož odpočet doběhl (nastaví se těsně před akcí).
+    settled: Arc<AtomicU64>,
 }
 
 impl Settle {
@@ -24,7 +26,19 @@ impl Settle {
         Settle {
             delay,
             generation: Arc::new(AtomicU64::new(0)),
+            settled: Arc::new(AtomicU64::new(0)),
         }
+    }
+
+    /// Zda je některé spuštění ještě nevyřízené: od `trigger` do chvíle, kdy poslední
+    /// spuštění doběhne odpočet (příznak se shodí těsně před voláním akce).
+    ///
+    /// Ve vzácném souběhu popsaném výše může proběhnout i akce staršího spuštění; nevadí,
+    /// akce je idempotentní.
+    // Použije ho až obsluha změny plochy (Task 2, #11).
+    #[allow(dead_code)]
+    pub fn is_pending(&self) -> bool {
+        self.generation.load(Ordering::SeqCst) != self.settled.load(Ordering::SeqCst)
     }
 
     /// (Znovu) spustí odpočet; `f` proběhne v jiném vlákně, jen pokud do konce odpočtu
@@ -32,10 +46,12 @@ impl Settle {
     pub fn trigger(&self, f: impl FnOnce() + Send + 'static) {
         let mine = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let generation = Arc::clone(&self.generation);
+        let settled = Arc::clone(&self.settled);
         let delay = self.delay;
         thread::spawn(move || {
             thread::sleep(delay);
             if generation.load(Ordering::SeqCst) == mine {
+                settled.store(mine, Ordering::SeqCst);
                 f();
             }
         });
@@ -86,5 +102,33 @@ mod tests {
         settle.trigger(move || tx.send(2).unwrap());
         assert_eq!(rx.recv_timeout(Duration::from_secs(2)), Ok(1));
         assert_eq!(rx.recv_timeout(Duration::from_secs(2)), Ok(2));
+    }
+
+    #[test]
+    fn not_pending_initially() {
+        assert!(!Settle::new(DELAY).is_pending());
+    }
+
+    #[test]
+    fn pending_until_action_runs() {
+        let settle = Settle::new(DELAY);
+        let (tx, rx) = mpsc::channel();
+        settle.trigger(move || tx.send(()).unwrap());
+        assert!(settle.is_pending());
+        rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(!settle.is_pending());
+    }
+
+    #[test]
+    fn burst_pending_until_last() {
+        let settle = Settle::new(DELAY);
+        let (tx, rx) = mpsc::channel();
+        settle.trigger(|| {});
+        thread::sleep(Duration::from_millis(100));
+        settle.trigger(move || tx.send(()).unwrap());
+        thread::sleep(DELAY); // první odpočet doběhl, druhý ještě ne
+        assert!(settle.is_pending());
+        rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(!settle.is_pending());
     }
 }
