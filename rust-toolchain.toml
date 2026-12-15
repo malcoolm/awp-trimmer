@@ -3,4 +3,4 @@
 [toolchain]
 channel = "1.100.1"
 components = ["clippy", "rustfmt"]
-targets = ["wasm32-unknown-unknown"]
+targets = ["wasm32-unknown-unknown", "aarch64-apple-darwin"]

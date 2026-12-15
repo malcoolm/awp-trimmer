@@ -1,8 +1,9 @@
-//! Vývojové úlohy: `cargo xtask check`, `cargo xtask dev`, `cargo xtask testovaci-obrazec`.
+//! Vývojové úlohy: `cargo xtask check`, `cargo xtask dev`, `cargo xtask dist`, `cargo xtask testovaci-obrazec`.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod dist;
 mod obrazec;
 
 use anyhow::{Context, Result, bail};
@@ -20,6 +21,8 @@ enum Cmd {
     Check,
     /// Spustí aplikaci: Trunk sestaví UI, pak cargo run.
     Dev,
+    /// Zip s ad-hoc podepsanou aplikací pro GitHub Release (jen macOS, Apple Silicon).
+    Dist,
     /// Kontrolní obrazec pro rozložení ze stdin (`awp-probe layout | cargo xtask
     /// testovaci-obrazec obrazec.png`).
     TestovaciObrazec {
@@ -35,6 +38,7 @@ fn main() -> Result<()> {
     match Cli::parse().cmd {
         Cmd::Check => check(),
         Cmd::Dev => dev(),
+        Cmd::Dist => dist(),
         Cmd::TestovaciObrazec { vystup, px_na_mm } => obrazec::run(&vystup, px_na_mm),
     }
 }
@@ -42,19 +46,25 @@ fn main() -> Result<()> {
 /// Jeden krok úlohy: program, argumenty a podadresář kořene, kde se spustí (`""` = kořen).
 #[derive(Debug, PartialEq)]
 struct Step {
-    program: &'static str,
-    args: Vec<&'static str>,
-    dir: &'static str,
+    program: String,
+    args: Vec<String>,
+    dir: PathBuf,
+}
+
+impl Step {
+    fn new(program: &str, args: &[&str], dir: &str) -> Self {
+        Step {
+            program: program.to_string(),
+            args: args.iter().map(|a| a.to_string()).collect(),
+            dir: PathBuf::from(dir),
+        }
+    }
 }
 
 /// Kroky kontrol v pořadí, v jakém běží; stejné jako job `checks` v CI
 /// (včetně `--locked`: neaktuální Cargo.lock je chyba, ne tichá změna).
 fn check_steps(macos: bool) -> Vec<Step> {
-    let cargo = |args: &[&'static str]| Step {
-        program: "cargo",
-        args: args.to_vec(),
-        dir: "",
-    };
+    let cargo = |args: &[&str]| Step::new("cargo", args, "");
     let clippy = cargo(&[
         "clippy",
         "--workspace",
@@ -71,11 +81,7 @@ fn check_steps(macos: bool) -> Vec<Step> {
     }
     // Aplikace (Tauri) vkládá `crates/ui/dist`, takže ho na Macu sestavíme před clippy;
     // zároveň se tím ověří, že UI jde přeložit pro WASM.
-    let trunk = Step {
-        program: "trunk",
-        args: vec!["build", "--locked"],
-        dir: "crates/ui",
-    };
+    let trunk = Step::new("trunk", &["build", "--locked"], "crates/ui");
     let clippy_wasm = cargo(&[
         "clippy",
         "-p",
@@ -99,16 +105,8 @@ fn check() -> Result<()> {
 /// Kroky spuštění aplikace: UI (`crates/ui/dist`), které aplikace vkládá, pak aplikace.
 fn dev_steps() -> Vec<Step> {
     vec![
-        Step {
-            program: "trunk",
-            args: vec!["build", "--locked"],
-            dir: "crates/ui",
-        },
-        Step {
-            program: "cargo",
-            args: vec!["run", "-p", "awp-trimmer"],
-            dir: "",
-        },
+        Step::new("trunk", &["build", "--locked"], "crates/ui"),
+        Step::new("cargo", &["run", "-p", "awp-trimmer"], ""),
     ]
 }
 
@@ -119,12 +117,19 @@ fn dev() -> Result<()> {
     run_steps(dev_steps(), "krok selhal")
 }
 
+fn dist() -> Result<()> {
+    if !cfg!(target_os = "macos") {
+        bail!("cargo xtask dist je jen pro macOS");
+    }
+    dist::run()
+}
+
 /// Spustí kroky po řadě; první neúspěšný ukončí úlohu chybou `{failure}: {příkaz}`.
 fn run_steps(steps: Vec<Step>, failure: &str) -> Result<()> {
     for step in steps {
         let cmd = format!("{} {}", step.program, step.args.join(" "));
         println!("▶ {cmd}");
-        let status = Command::new(step.program)
+        let status = Command::new(&step.program)
             .args(&step.args)
             .current_dir(root().join(step.dir))
             .status()
@@ -147,12 +152,8 @@ fn root() -> PathBuf {
 mod tests {
     use super::*;
 
-    fn cargo(args: &[&'static str]) -> Step {
-        Step {
-            program: "cargo",
-            args: args.to_vec(),
-            dir: "",
-        }
+    fn cargo(args: &[&str]) -> Step {
+        Step::new("cargo", args, "")
     }
 
     fn spolecne_kroky() -> (Step, Step, Step) {
@@ -180,11 +181,7 @@ mod tests {
     #[test]
     fn check_steps_macos() {
         let (clippy, deny, test) = spolecne_kroky();
-        let trunk = Step {
-            program: "trunk",
-            args: vec!["build", "--locked"],
-            dir: "crates/ui",
-        };
+        let trunk = Step::new("trunk", &["build", "--locked"], "crates/ui");
         let clippy_wasm = cargo(&[
             "clippy",
             "-p",
@@ -204,11 +201,7 @@ mod tests {
 
     #[test]
     fn dev_steps_build_ui_then_run() {
-        let trunk = Step {
-            program: "trunk",
-            args: vec!["build", "--locked"],
-            dir: "crates/ui",
-        };
+        let trunk = Step::new("trunk", &["build", "--locked"], "crates/ui");
         assert_eq!(
             dev_steps(),
             vec![trunk, cargo(&["run", "-p", "awp-trimmer"])]

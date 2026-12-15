@@ -9,6 +9,10 @@ publish = false
 name = "awp-trimmer"
 path = "src/main.rs"
 
+# Vloží UI do binárky (bez toho načítá okno vývojový server); používá ji `cargo xtask dist`.
+[features]
+custom-protocol = ["tauri/custom-protocol"]
+
 # Aplikace je jen pro macOS; jinde je to prázdná binárka (aby šel `cargo clippy/test
 # --workspace` na Linuxu a Windows bez Tauri a jeho systémových knihoven).
 [target.'cfg(target_os = "macos")'.dependencies]
