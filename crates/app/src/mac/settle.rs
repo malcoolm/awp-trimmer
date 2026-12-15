@@ -121,14 +121,16 @@ mod tests {
 
     #[test]
     fn burst_pending_until_last() {
-        let settle = Settle::new(DELAY);
+        // Vlastní delší odpočet se širokými rezervami (min. 300 ms na každé straně):
+        // první končí v ≈1000 ms, druhý v ≈1500 ms, kontrola proběhne v ≈1200 ms.
+        let settle = Settle::new(Duration::from_millis(1000));
         let (tx, rx) = mpsc::channel();
         settle.trigger(|| {});
-        thread::sleep(Duration::from_millis(100));
+        thread::sleep(Duration::from_millis(500));
         settle.trigger(move || tx.send(()).unwrap());
-        thread::sleep(DELAY); // první odpočet doběhl, druhý ještě ne
+        thread::sleep(Duration::from_millis(700)); // první odpočet doběhl, druhý ještě ne
         assert!(settle.is_pending());
-        rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        rx.recv_timeout(Duration::from_secs(3)).unwrap();
         assert!(!settle.is_pending());
     }
 }
