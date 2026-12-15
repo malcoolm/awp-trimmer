@@ -98,12 +98,13 @@ Příprava: macOS s Apple Silicon, nainstalovaný Trunk, zvýšená `version`, z
 
 Příprava: aplikace z `cargo xtask dist` (zip rozbalený, aplikace přesunutá do Aplikací
 a povolená). Spuštěná z Aplikací.
+Ověřeno 2026-12-15 na Macu autora (macOS 27.3, účet správce), aplikace z `cargo xtask dist` 0.2.0.
 
 | # | Když … | pak … | Výsledek |
 |---|---|---|---|
-| 1 | v menu zaškrtnu Spouštět po přihlášení | v Nastavení → Obecné → Přihlašovací položky (od macOS 15 „Přihlašovací položky a rozšíření“) → Otevřít po přihlášení je AWP Trimmer | |
-| 2 | odhlásím se a přihlásím (nebo restartuji) | aplikace je sama v liště, pozadí sestavy je nastavené | |
-| 3 | v Nastavení AWP Trimmer odeberu a pak najedu na ikonu v liště a otevřu menu | položka není zaškrtnutá | |
-| 4 | volbu v menu odškrtnu, odhlásím se a přihlásím | aplikace se nespustí | |
-| 5 | rozbalím zip ve Stažených, označím ho jako stažený (`xattr -w com.apple.quarantine '0081;00000000;Safari;' "AWP Trimmer.app"`), povolím a spustím bez přesunu; `ps -o comm= -p $(pgrep awp-trimmer)` musí obsahovat `AppTranslocation`, jinak je bod neprůkazný | položka je neaktivní „Spouštět po přihlášení (nejdřív přesuňte do Aplikací)“ | |
-| 6 | spustím `cargo xtask dev` | položka je neaktivní „Spouštět po přihlášení (jen v sestavené aplikaci)“ | |
+| 1 | v menu zaškrtnu Spouštět po přihlášení | v Nastavení → Obecné → Přihlašovací položky (od macOS 15 „Přihlašovací položky a rozšíření“) → Otevřít po přihlášení je AWP Trimmer | OK (2026-12-15) |
+| 2 | odhlásím se a přihlásím (nebo restartuji) | aplikace je sama v liště, pozadí sestavy je nastavené | OK (2026-12-15) |
+| 3 | v Nastavení AWP Trimmer odeberu a pak najedu na ikonu v liště a otevřu menu | položka není zaškrtnutá | OK (2026-12-15) |
+| 4 | volbu v menu odškrtnu, odhlásím se a přihlásím | aplikace se nespustí | OK (2026-12-15) |
+| 5 | rozbalím zip ve Stažených, označím ho jako stažený (`xattr -w com.apple.quarantine '0081;00000000;Safari;' "AWP Trimmer.app"`), povolím a spustím bez přesunu; `ps -o comm= -p $(pgrep awp-trimmer)` musí obsahovat `AppTranslocation`, jinak je bod neprůkazný | položka je neaktivní „Spouštět po přihlášení (nejdřív přesuňte do Aplikací)“ | OK (2026-12-15): `ps` ukázal cestu v `AppTranslocation`; Gatekeeper nezablokoval, stejná aplikace už byla povolená dřív |
+| 6 | spustím `cargo xtask dev` | položka je neaktivní „Spouštět po přihlášení (jen v sestavené aplikaci)“ | OK (2026-12-15) |
