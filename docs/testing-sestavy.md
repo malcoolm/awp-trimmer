@@ -93,3 +93,17 @@ Příprava: macOS s Apple Silicon, nainstalovaný Trunk, zvýšená `version`, z
 | 4 | povolím ji v Soukromí a zabezpečení → „Přesto otevřít“ | aplikace je v liště, ikona v Docku není | OK (2026-12-15): „Přesto otevřít“ vyžaduje heslo správce |
 | 5 | v menu zvolím Otevřít AWP Trimmer | okno ukazuje sestavu | OK (2026-12-15): nový uživatel bez řezů, okno ukazuje nápovědu „Pro tuto sestavu zatím nejsou řezy“ |
 | 6 | aplikaci ukončím a spustím znovu | spustí se bez dotazu | OK (2026-12-15) |
+
+## Spouštění po přihlášení (story #13)
+
+Příprava: aplikace z `cargo xtask dist` (zip rozbalený, aplikace přesunutá do Aplikací
+a povolená). Spuštěná z Aplikací.
+
+| # | Když … | pak … | Výsledek |
+|---|---|---|---|
+| 1 | v menu zaškrtnu Spouštět po přihlášení | v Nastavení → Obecné → Otevřít po přihlášení je AWP Trimmer | |
+| 2 | odhlásím se a přihlásím (nebo restartuji) | aplikace je sama v liště, pozadí sestavy je nastavené | |
+| 3 | v Nastavení AWP Trimmer odeberu a pak najedu na ikonu v liště a otevřu menu | položka není zaškrtnutá | |
+| 4 | volbu v menu odškrtnu, odhlásím se a přihlásím | aplikace se nespustí | |
+| 5 | rozbalím zip ve Stažených, označím ho jako stažený (`xattr -w com.apple.quarantine '0081;00000000;Safari;' "AWP Trimmer.app"`), povolím a spustím bez přesunu | položka je neaktivní „Spouštět po přihlášení (nejdřív přesuňte do Aplikací)“ | |
+| 6 | spustím `cargo xtask dev` | položka je neaktivní „Spouštět po přihlášení (jen v sestavené aplikaci)“ | |

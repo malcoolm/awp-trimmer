@@ -17,11 +17,13 @@ pozadí správných monitorů.
    aplikaci klikněte na „Přesto otevřít“ a potvrďte heslem (ve standardním účtu heslem
    správce). (Na macOS 14 jde aplikaci povolit i přes Ctrl+klik → Otevřít; od macOS 15 je
    jediná cesta Nastavení systému.)
-4. Aplikace běží v liště (ikona v Docku není), ukončuje se z menu v liště.
+4. Aplikace běží v liště (ikona v Docku není), ukončuje se z menu v liště. Spouštění po
+   přihlášení se zapíná v menu v liště (aplikace musí být ve složce Aplikace).
 
-Co aplikace zatím umí: lišta ukazuje aktuální sestavu monitorů, uložené řezy se po změně sestavy
-nastaví automaticky a na všech plochách. Řezy zatím vznikají jen nástrojem `awp-probe`
-ze zdrojů (příkaz `slice` ve Vývoji níže); knihovna wallpaperů a editor přijdou později.
+Co aplikace zatím umí: lišta ukazuje aktuální sestavu monitorů, uložené řezy se po změně
+sestavy nastaví automaticky a na všech plochách, volbou v menu se aplikace spouští po
+přihlášení. Řezy zatím vznikají jen nástrojem `awp-probe` ze zdrojů (příkaz `slice` ve
+Vývoji níže); knihovna wallpaperů a editor přijdou později.
 
 ### Známá omezení
 
