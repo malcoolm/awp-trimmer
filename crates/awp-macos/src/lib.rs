@@ -8,6 +8,8 @@ mod error;
 #[cfg(target_os = "macos")]
 mod events;
 #[cfg(target_os = "macos")]
+mod login;
+#[cfg(target_os = "macos")]
 mod paths;
 #[cfg(target_os = "macos")]
 mod wallpaper;
@@ -18,6 +20,11 @@ pub use displays::displays;
 pub use error::MacError;
 #[cfg(target_os = "macos")]
 pub use events::{SystemEvent, Watcher, run_main_loop, watch};
+#[cfg(target_os = "macos")]
+pub use login::{
+    LoginItem, LoginUnavailable, login_availability, login_item_status, open_login_items_settings,
+    set_login_item,
+};
 #[cfg(target_os = "macos")]
 pub use objc2::MainThreadMarker;
 #[cfg(target_os = "macos")]
