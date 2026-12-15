@@ -35,18 +35,24 @@ Spuštění: `cargo xtask dev`. Ověřeno 2026-12-14 na sestavě autora (2× 24"
 Příprava: `awp-probe slice <obrázek>` (release build) jednou se sestavou s notebookem a jednou
 se zavřeným notebookem, nejlépe s různými obrázky, ať je změna vidět. Pak `cargo xtask dev`.
 Řezy a `state.json` jsou v `~/Library/Application Support/awp-trimmer/`.
+Ověřeno 2026-12-15 na sestavě autora (2× 24" + notebook).
 
 | # | Když … | pak … | Výsledek |
 |---|---|---|---|
-| 1 | spustím `awp-probe slice` pro aktuální sestavu | v úložišti je `state.json` se sestavou a `rendered/<klíč>/` s řezy, pozadí se nastaví | |
-| 2 | spustím aplikaci | pozadí aktuální (známé) sestavy se nastaví hned; v logu jeden řádek o nastavení | |
-| 3 | zavřu notebook (monitory zůstanou) | do ~2 s mají monitory řezy sestavy bez notebooku | |
-| 4 | notebook znovu otevřu | do ~2 s mají všechny displeje řezy sestavy s notebookem | |
-| 5 | odpojím jeden monitor a znovu ho připojím | po připojení se vrátí řezy původní sestavy | |
-| 6 | Mac uspím a probudím | pozadí odpovídá aktuální sestavě | |
-| 7 | po nastavení pozadí chvíli počkám | v logu nepřibude další obnovení (žádné zacyklení) | |
-| 8 | vznikne neznámá sestava (např. jen jeden monitor nebo monitor otočený na výšku) | pozadí se nezmění; v menu je pod názvem „Nová sestava – nastavit“ | |
-| 9 | zvolím „Nová sestava – nastavit“ | otevře se okno s nápovědou „Pro tuto sestavu zatím nejsou řezy…“ | |
-| 10 | vrátím se ke známé sestavě | položka „Nová sestava – nastavit“ z menu zmizí, nápověda v okně také | |
-| 11 | smažu jeden řez známé sestavy a změním sestavu na ni | pozadí se nezmění, v logu chyba o chybějícím řezu, v menu „… – pozadí nejde nastavit“ a v okně důvod, aplikace běží | |
-| 12 | u neznámé sestavy s běžící aplikací spustím `awp-probe slice` a pak v menu zvolím Otevřít AWP Trimmer | okno i menu už sestavu berou jako známou (bez nápovědy a bez „Nová sestava – nastavit“) | |
+| 1 | spustím `awp-probe slice` pro aktuální sestavu | v úložišti je `state.json` se sestavou a `rendered/<klíč>/` s řezy, pozadí se nastaví | OK (2026-12-15) |
+| 2 | spustím aplikaci | pozadí aktuální (známé) sestavy se nastaví hned; v logu jeden řádek o nastavení | OK (2026-12-15) |
+| 3 | zavřu notebook (monitory zůstanou) | do ~2 s mají monitory řezy sestavy bez notebooku | OK (2026-12-15) |
+| 4 | notebook znovu otevřu | do ~2 s mají všechny displeje řezy sestavy s notebookem | OK (2026-12-15) |
+| 5 | odpojím jeden monitor a znovu ho připojím | po připojení se vrátí řezy původní sestavy | OK (2026-12-15) |
+| 6 | Mac uspím a probudím | pozadí odpovídá aktuální sestavě | OK (2026-12-15) |
+| 7 | po nastavení pozadí chvíli počkám | v logu nepřibude další obnovení (žádné zacyklení) | OK (2026-12-15) |
+| 8 | vznikne neznámá sestava (např. jen jeden monitor nebo monitor otočený na výšku) | pozadí se nezmění; v menu je pod názvem „Nová sestava – nastavit“ | OK (2026-12-15) |
+| 9 | zvolím „Nová sestava – nastavit“ | otevře se okno s nápovědou „Pro tuto sestavu zatím nejsou řezy…“ | OK (2026-12-15) |
+| 10 | vrátím se ke známé sestavě | položka „Nová sestava – nastavit“ z menu zmizí, nápověda v okně také | OK (2026-12-15) |
+| 11 | smažu jeden řez známé sestavy (konkrétní soubor podle `state.json`, ne nejnovější složku) a změním sestavu na ni | aplikace pozadí nenastaví: v logu chyba o chybějícím řezu, v menu „… – pozadí nejde nastavit“ a v okně důvod, aplikace běží; co zůstane vidět, určuje macOS podle plochy (viz poznámka) | OK (2026-12-15) |
+| 12 | u neznámé sestavy s běžící aplikací spustím `awp-probe slice` a pak v menu zvolím Otevřít AWP Trimmer | okno i menu už sestavu berou jako známou (bez nápovědy a bez „Nová sestava – nastavit“) | OK (2026-12-15) |
+
+Poznámka k bodu 11: macOS si pamatuje pozadí zvlášť pro každou plochu (Space) na každém
+displeji a při zavření notebooku přesune jeho plochy na monitory. Když aplikace nic nenastaví,
+ukáže každý displej obrázek, který měla jeho aktivní plocha naposledy – i různé obrázky
+na různých monitorech. Nastavování na všech plochách řeší story #11.
