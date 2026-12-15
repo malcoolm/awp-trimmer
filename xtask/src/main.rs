@@ -1,4 +1,5 @@
-//! Vývojové úlohy: `cargo xtask check`, `cargo xtask dev`, `cargo xtask dist`, `cargo xtask testovaci-obrazec`.
+//! Vývojové úlohy: `cargo xtask check`, `cargo xtask dev`, `cargo xtask dist`,
+//! `cargo xtask testovaci-obrazec`.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

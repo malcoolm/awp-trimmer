@@ -154,8 +154,8 @@ pub(crate) fn run() -> Result<()> {
         match phase {
             Phase::Build => run_steps(build_steps(), "sestavení selhalo")?,
             Phase::Assemble => {
-                if app.exists() {
-                    fs::remove_dir_all(&app).context("smazání staré aplikace")?;
+                if dist_dir.exists() {
+                    fs::remove_dir_all(&dist_dir).context("smazání target/dist")?;
                 }
                 fs::create_dir_all(contents.join("MacOS"))?;
                 fs::create_dir_all(contents.join("Resources"))?;
@@ -181,10 +181,6 @@ pub(crate) fn run() -> Result<()> {
                 run_steps(sign_steps(&app, &identity), "podpis selhal")?;
             }
             Phase::Zip => {
-                let zip_path = dist_dir.join(&zip);
-                if zip_path.exists() {
-                    fs::remove_file(&zip_path)?;
-                }
                 run_steps(vec![zip_step(&dist_dir, &zip)], "zip selhal")?;
             }
         }
@@ -217,7 +213,7 @@ mod tests {
     fn info_plist_keys() {
         let plist = info_plist("0.2.0");
         // Bílé znaky mezi tagy nehrají roli.
-        let compact: String = plist.split_whitespace().collect::<Vec<_>>().join("");
+        let compact: String = plist.split_whitespace().collect();
         assert!(plist.starts_with("<?xml"));
         assert!(plist.contains("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\""));
         for pair in [
@@ -227,6 +223,11 @@ mod tests {
             "<key>LSUIElement</key><true/>",
             "<key>LSMinimumSystemVersion</key><string>14.0</string>",
             "<key>CFBundleExecutable</key><string>awp-trimmer</string>",
+            "<key>CFBundleName</key><string>AWPTrimmer</string>",
+            "<key>CFBundleDisplayName</key><string>AWPTrimmer</string>",
+            "<key>CFBundleIconFile</key><string>AppIcon</string>",
+            "<key>NSHighResolutionCapable</key><true/>",
+            "<key>CFBundlePackageType</key><string>APPL</string>",
         ] {
             assert!(compact.contains(pair), "chybí {pair}");
         }
@@ -322,16 +323,24 @@ mod tests {
     fn zip_step_runs_in_dist_dir() {
         let st = zip_step(Path::new("/d"), "x.zip");
         assert_eq!(st.program, "ditto");
-        assert_eq!(st.args.last().map(String::as_str), Some("x.zip"));
+        assert_eq!(
+            st.args,
+            vec!["-c", "-k", "--keepParent", "AWP Trimmer.app", "x.zip"]
+        );
         assert_eq!(st.dir, PathBuf::from("/d"));
     }
 
     #[test]
     fn dist_steps_order() {
-        let pos = |p| PHASES.iter().position(|x| *x == p).unwrap_or(usize::MAX);
-        assert!(pos(Phase::Sign) > pos(Phase::Icon));
-        assert!(pos(Phase::Sign) > pos(Phase::Assemble));
-        assert!(pos(Phase::Sign) < pos(Phase::Zip));
-        assert!(pos(Phase::Build) < pos(Phase::Assemble));
+        assert_eq!(
+            PHASES,
+            [
+                Phase::Build,
+                Phase::Assemble,
+                Phase::Icon,
+                Phase::Sign,
+                Phase::Zip
+            ]
+        );
     }
 }
