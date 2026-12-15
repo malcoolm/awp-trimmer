@@ -61,15 +61,22 @@ na různých monitorech. Nastavování na všech plochách řeší story #11.
 
 Příprava: v Nastavení systému mají „Monitory samostatné plochy“ zapnuté, na každém Dellu jsou
 aspoň 2 plochy, řezy obou sestav (s notebookem i bez) jsou nakrájené, běží `cargo xtask dev`.
+Ověřeno 2026-12-15 na sestavě autora (2× 24" + notebook, každý Dell 2 plochy, notebook 2 plochy).
 
 | # | Když … | pak … | Výsledek |
 |---|---|---|---|
-| 1 | změním sestavu (zavřu notebook), pak přepnu na jinou plochu Dellu (Ctrl+→) | chvíli po přepnutí má plocha řezy aktuální sestavy, krátké bliknutí je přijatelné | |
-| 2 | totéž udělám na druhém Dellu | stejný výsledek | |
-| 3 | otevřu notebook a projdu plochy všech displejů | všude jsou řezy sestavy s notebookem | |
-| 4 | otevřu aplikaci na celou obrazovku a zavřu ji | plocha pod ní má řezy aktuální sestavy | |
-| 5 | přepínám plochy sem a tam | v logu nepřibývají řádky (úspěch se nevypisuje) | |
-| 6 | vznikne neznámá sestava (odpojený Dell) a přepnu plochu | pozadí se nemění, log beze změny | |
-| 7 | smažu řez známé sestavy (konkrétní soubor podle `state.json`), přepnu do ní a pak několikrát přepnu plochu | v logu je chyba jen jednou | |
-| 8 | po bodu 7 obnovím řezy `awp-probe slice` a přepnu plochu | pozadí se nastaví | |
-| 9 | zavřu a otevřu notebook (řezy obou sestav mají viditelně jiné obrázky) | po otevření na Dellech neblikne řez sestavy se zavřeným notebookem, v logu není řádek „pozadí displeje … nejde nastavit“ a je jen jeden řádek „pozadí sestavy … nastaveno“ (přepnutí plochy během ustálení se neprojeví) | |
+| 1 | změním sestavu (zavřu notebook), pak přepnu na jinou plochu Dellu (Ctrl+→) | chvíli po přepnutí má plocha řezy aktuální sestavy, krátké bliknutí je přijatelné | OK (2026-12-15) |
+| 2 | totéž udělám na druhém Dellu | stejný výsledek | OK (2026-12-15) |
+| 3 | otevřu notebook a projdu plochy všech displejů | všude jsou řezy sestavy s notebookem | OK (2026-12-15) |
+| 4 | otevřu aplikaci na celou obrazovku a zavřu ji | plocha pod ní má řezy aktuální sestavy | OK (2026-12-15) |
+| 5 | přepínám plochy sem a tam | v logu nepřibývají řádky (úspěch se nevypisuje) | OK (2026-12-15) |
+| 6 | vznikne neznámá sestava (odpojený Dell) a přepnu plochu | pozadí se nemění, log beze změny | OK (2026-12-15) |
+| 7 | smažu řez známé sestavy (konkrétní soubor podle `state.json`), přepnu do ní a pak několikrát přepnu plochu | v logu je chyba jen jednou | OK (2026-12-15) |
+| 8 | po bodu 7 obnovím řezy `awp-probe slice` a přepnu plochu | pozadí se nastaví | OK (2026-12-15) |
+| 9 | zavřu a otevřu notebook (řezy obou sestav mají viditelně jiné obrázky) | po otevření na Dellech neblikne řez sestavy se zavřeným notebookem, v logu není řádek „pozadí displeje … nejde nastavit“ a je jen jeden řádek „pozadí sestavy … nastaveno“ (přepnutí plochy během ustálení se neprojeví) | OK (2026-12-15) |
+
+Poznámky k ověření: v bodě 3 na plochách, kam se od změny sestavy ještě nepřepnulo, chvíli
+zůstal starý obrázek a po přepnutí se vyměnil (přijatelné bliknutí). V bodě 6 je potřeba
+odpojit Dell tak, aby zbylá sestava neměla řezy; známá sestava (notebook + druhý Dell) dostane
+po přepnutí plochy svůj řez a log zůstane beze změny. V bodě 7 ukazují plochy po zavření víka
+to, co si pamatuje macOS (viz poznámka u #10), aplikace nic nenastaví.
