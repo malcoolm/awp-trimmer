@@ -67,10 +67,17 @@ fn Sestava(sestava: SetupView, krajeni: LocalResource<Result<CutStatus, String>>
 fn Krajeni(krajeni: LocalResource<Result<CutStatus, String>>) -> impl IntoView {
     let stav = move || krajeni.get();
     let zaneprazdneno = move || matches!(stav(), Some(Ok(CutStatus::Busy)));
+    let selhani = RwSignal::new(None::<String>);
+    // Nový stav krájení nahrazuje dřívější chybu příkazu.
+    Effect::new(move |_| {
+        krajeni.track();
+        selhani.set(None);
+    });
     let vybrat = move |_| {
+        selhani.set(None);
         wasm_bindgen_futures::spawn_local(async move {
             if let Err(text) = tauri::vybrat_obrazek().await {
-                leptos::logging::error!("výběr obrázku selhal: {text}");
+                selhani.set(Some(format!("Obrázek nejde nakrájet: {text}")));
             }
         });
     };
@@ -80,6 +87,7 @@ fn Krajeni(krajeni: LocalResource<Result<CutStatus, String>>) -> impl IntoView {
                 {move || if zaneprazdneno() { "Krájím…" } else { "Vybrat obrázek…" }}
             </button>
         </p>
+        {move || selhani.get().map(|text| view! { <p class="chyba">{text}</p> })}
         {move || match stav() {
             Some(Ok(stav)) => {
                 stav

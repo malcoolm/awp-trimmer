@@ -38,13 +38,19 @@ pub async fn stav_krajeni() -> Result<CutStatus, String> {
     serde_wasm_bindgen::from_value(hodnota).map_err(|e| e.to_string())
 }
 
-/// Zavolá `f` při každé události `event`. Posluchač žije po celou dobu běhu stránky
-/// (okno žije stejně dlouho), proto se closure záměrně `forget`uje.
+/// Zavolá `f` při každé události `event` a jednou hned po úspěšné registraci posluchače
+/// (událost mezi prvním načtením stavu a registrací by se jinak ztratila). Posluchač žije
+/// po celou dobu běhu stránky (okno žije stejně dlouho), proto se closure záměrně `forget`uje.
 fn listen_event(event: &'static str, f: impl Fn() + 'static) {
-    let handler = Closure::<dyn Fn(JsValue)>::new(move |_| f());
+    let f = std::rc::Rc::new(f);
+    let f_udalost = std::rc::Rc::clone(&f);
+    let handler = Closure::<dyn Fn(JsValue)>::new(move |_| f_udalost());
     wasm_bindgen_futures::spawn_local(async move {
         match listen(event, &handler).await {
-            Ok(_) => handler.forget(),
+            Ok(_) => {
+                handler.forget();
+                f();
+            }
             Err(e) => leptos::logging::error!("poslech {event} selhal: {}", chyba(&e)),
         }
     });
