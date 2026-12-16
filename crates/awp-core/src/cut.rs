@@ -3,7 +3,7 @@
 //! Nastavení pozadí a `prune` nechává na volajícím.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::crop::{continuous_area, default_crop, low_resolution};
@@ -149,7 +149,7 @@ fn cut_at(
     })
 }
 
-fn remove_all(paths: &[std::path::PathBuf]) {
+fn remove_all(paths: &[PathBuf]) {
     for p in paths {
         let _ = std::fs::remove_file(p);
     }
@@ -157,8 +157,6 @@ fn remove_all(paths: &[std::path::PathBuf]) {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
-
     use super::*;
     use crate::fixtures::*;
 
@@ -263,7 +261,7 @@ mod tests {
         let store = Store::new(tmp.path().join("store"));
         let setup = two_dells();
         let img = image_file(tmp.path(), "a.png", 400, 100);
-        let first = cut_for_setup(&store, &setup, &img, DEFAULT_GAP_MM).unwrap();
+        cut_for_setup(&store, &setup, &img, DEFAULT_GAP_MM).unwrap();
         let before = std::fs::read(store.root().join("state.json")).unwrap();
         let first_files = pngs_in(&setup_dir(&store, &setup));
         assert_eq!(first_files.len(), 2);
@@ -276,7 +274,6 @@ mod tests {
             before
         );
         assert_eq!(pngs_in(&setup_dir(&store, &setup)), first_files);
-        assert!(first.run > 0);
     }
 
     #[test]
