@@ -17,11 +17,6 @@ pub fn menu_label(current: &Result<SetupView, String>) -> String {
     }
 }
 
-/// Zda menu nabídne „Nová sestava – nastavit“: jen u přečtené sestavy bez uložených řezů.
-pub fn offer_new_setup(current: &Result<SetupView, String>) -> bool {
-    matches!(current, Ok(view) if !view.known)
-}
-
 /// Příkaz pro UI: vrátí uloženou sestavu. Jen čte stav, AppKit nevolá.
 #[tauri::command]
 pub fn aktualni_sestava(state: State<CurrentSetup>) -> Result<SetupView, String> {
@@ -43,17 +38,6 @@ mod tests {
             known: false,
             problem: None,
         }
-    }
-
-    #[test]
-    fn offer_new_setup_only_for_unknown() {
-        assert!(offer_new_setup(&Ok(view("A"))));
-        let known = SetupView {
-            known: true,
-            ..view("A")
-        };
-        assert!(!offer_new_setup(&Ok(known)));
-        assert!(!offer_new_setup(&Err("selhalo".to_string())));
     }
 
     #[test]

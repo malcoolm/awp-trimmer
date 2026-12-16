@@ -1,4 +1,5 @@
-//! Aplikace v liště (Tauri): stav aktuální sestavy, ikona s menu, okno a hlídání změn.
+//! Aplikace v liště (Tauri): stav aktuální sestavy, ikona s menu, okno, hlídání změn
+//! a krájení obrázku.
 
 pub mod current;
 pub mod cut;
@@ -16,6 +17,7 @@ use awp_macos::MainThreadMarker;
 use tauri::{ActivationPolicy, Manager, WindowEvent};
 
 use current::CurrentSetup;
+use cut::CutState;
 use sync::sync;
 use tray::create_tray;
 
@@ -25,7 +27,13 @@ pub struct AppStore(pub Option<Store>);
 /// Spustí aplikaci: bez ikony v Docku, s ikonou v liště; zavření okna ho jen skryje.
 pub fn run() {
     let builder = tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![current::aktualni_sestava])
+        .plugin(tauri_plugin_dialog::init())
+        .manage(CutState::default())
+        .invoke_handler(tauri::generate_handler![
+            current::aktualni_sestava,
+            cut::vybrat_obrazek,
+            cut::stav_krajeni
+        ])
         .setup(|app| {
             let mtm = MainThreadMarker::new().expect("setup běží v hlavním vlákně");
             // Hlídat se začíná před prvním čtením, aby se neztratila změna mezi nimi.

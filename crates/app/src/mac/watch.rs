@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
+use awp_core::setup::SetupId;
 use awp_macos::{MainThreadMarker, SystemEvent, Watcher, watch};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -96,8 +97,8 @@ pub(super) fn seed_space_log(failure: Option<String>) {
 }
 
 /// Přečte sestavu, nastaví její uložené řezy, uloží ji do stavu, obnoví menu a oznámí změnu
-/// oknu.
-pub(super) fn refresh(app: &AppHandle, mtm: MainThreadMarker) {
+/// oknu. Vrátí id přečtené sestavy (`None`, když displeje nejde přečíst).
+pub(super) fn refresh(app: &AppHandle, mtm: MainThreadMarker) -> Option<SetupId> {
     let synced = sync(mtm, app.state::<AppStore>().0.as_ref());
     seed_space_log(synced.failure);
     let current = synced.view;
@@ -109,4 +110,5 @@ pub(super) fn refresh(app: &AppHandle, mtm: MainThreadMarker) {
     if let Err(e) = app.emit("sestava-zmenena", ()) {
         eprintln!("oznámení změny sestavy selhalo: {e}");
     }
+    synced.id
 }

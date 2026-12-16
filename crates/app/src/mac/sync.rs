@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use awp_core::setup::Setup;
+use awp_core::setup::{Setup, SetupId};
 use awp_core::store::Store;
 use awp_core::view::{SetupView, setup_view};
 use awp_macos::MainThreadMarker;
@@ -137,6 +137,8 @@ pub struct Synced {
     /// Vypsaný řádek chyby (`None`, když se žádná chyba nevypsala); slouží k naplnění paměti
     /// chyb přepnutí plochy, aby se stejná chyba nevypsala znovu.
     pub failure: Option<String>,
+    /// Id přečtené sestavy; `None`, když displeje nejde přečíst.
+    pub id: Option<SetupId>,
 }
 
 /// Přečte sestavu, nastaví její uložené řezy a vrátí pohled pro UI (s `known`).
@@ -150,6 +152,7 @@ pub fn sync(mtm: MainThreadMarker, store: Option<&Store>) -> Synced {
             return Synced {
                 view: Err(text),
                 failure: Some(line),
+                id: None,
             };
         }
     };
@@ -168,6 +171,7 @@ pub fn sync(mtm: MainThreadMarker, store: Option<&Store>) -> Synced {
     Synced {
         view: Ok(view),
         failure,
+        id: Some(setup.id()),
     }
 }
 

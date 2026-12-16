@@ -1,52 +1,49 @@
-//! Ikona v liště s menu: název sestavy (neaktivní), u neznámé sestavy „Nová sestava –
-//! nastavit“, Otevřít AWP Trimmer, Spouštět po přihlášení (zaškrtávací), Ukončit.
+//! Ikona v liště s menu: název sestavy (neaktivní), Vybrat obrázek…, Otevřít AWP Trimmer,
+//! Spouštět po přihlášení (zaškrtávací), Ukončit.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use awp_core::view::SetupView;
+use awp_core::view::{CutStatus, SetupView};
 use tauri::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tauri::tray::{TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{App, AppHandle, Manager, Wry, include_image};
 
 use awp_macos::{LoginItem, MainThreadMarker, open_login_items_settings, set_login_item};
 
-use super::current::{menu_label, offer_new_setup};
+use super::current::menu_label;
+use super::cut::{menu_item, pick_and_cut};
 use super::login::{LoginClick, login_click, login_menu, read_login};
 use super::watch::refresh;
 
-/// Id položky „Nová sestava – nastavit“.
-const NEW_SETUP_ID: &str = "nastavit";
-/// Pozice položky „Nová sestava – nastavit“: hned pod názvem sestavy.
-const NEW_SETUP_POSITION: usize = 1;
+/// Id položky „Vybrat obrázek…“.
+const CUT_ID: &str = "vybrat";
 /// Id položky „Spouštět po přihlášení“.
 const LOGIN_ID: &str = "po-prihlaseni";
 
 /// Menu v liště; ve stavu Tauri, aby šlo po změně sestavy přepsat.
 pub struct TrayMenu {
-    menu: Menu<Wry>,
     setup: MenuItem<Wry>,
-    new_setup: MenuItem<Wry>,
+    cut: MenuItem<Wry>,
     login: CheckMenuItem<Wry>,
     /// Poslední změna spouštění po přihlášení z menu selhala.
     login_failed: AtomicBool,
 }
 
 impl TrayMenu {
-    /// Ukáže sestavu: přepíše její název a podle toho, zda je neznámá, vloží nebo odebere
-    /// položku „Nová sestava – nastavit“. Chyby vypíše na stderr.
+    /// Ukáže sestavu: přepíše její název. Chyby vypíše na stderr.
     pub fn show(&self, current: &Result<SetupView, String>) {
         if let Err(e) = self.setup.set_text(menu_label(current)) {
             eprintln!("přepsání názvu sestavy v menu selhalo: {e}");
         }
-        let offer = offer_new_setup(current);
-        let shown = self.menu.get(NEW_SETUP_ID).is_some();
-        let result = match (offer, shown) {
-            (true, false) => self.menu.insert(&self.new_setup, NEW_SETUP_POSITION),
-            (false, true) => self.menu.remove(&self.new_setup),
-            _ => Ok(()),
-        };
-        if let Err(e) = result {
-            eprintln!("úprava položky „Nová sestava – nastavit“ selhala: {e}");
+    }
+
+    /// Ukáže stav krájení: text a aktivitu položky „Vybrat obrázek…“. Chyby vypíše na stderr.
+    pub fn show_cut(&self, status: &CutStatus) {
+        let (text, enabled) = menu_item(status);
+        for result in [self.cut.set_text(text), self.cut.set_enabled(enabled)] {
+            if let Err(e) = result {
+                eprintln!("úprava položky „Vybrat obrázek…“ selhala: {e}");
+            }
         }
     }
 
@@ -73,13 +70,8 @@ impl TrayMenu {
 /// Vytvoří ikonu v liště a ukáže v menu sestavu `current`.
 pub fn create_tray(app: &App, current: &Result<SetupView, String>) -> tauri::Result<TrayMenu> {
     let setup = MenuItem::with_id(app, "sestava", menu_label(current), false, None::<&str>)?;
-    let new_setup = MenuItem::with_id(
-        app,
-        NEW_SETUP_ID,
-        "Nová sestava – nastavit",
-        true,
-        None::<&str>,
-    )?;
+    let (cut_text, cut_enabled) = menu_item(&CutStatus::Idle);
+    let cut = MenuItem::with_id(app, CUT_ID, cut_text, cut_enabled, None::<&str>)?;
     let open = MenuItem::with_id(app, "otevrit", "Otevřít AWP Trimmer", true, None::<&str>)?;
     let login = CheckMenuItem::with_id(
         app,
@@ -94,6 +86,7 @@ pub fn create_tray(app: &App, current: &Result<SetupView, String>) -> tauri::Res
         app,
         &[
             &setup,
+            &cut,
             &PredefinedMenuItem::separator(app)?,
             &open,
             &login,
@@ -110,9 +103,8 @@ pub fn create_tray(app: &App, current: &Result<SetupView, String>) -> tauri::Res
         .on_tray_icon_event(on_tray_icon_event)
         .build(app)?;
     let tray = TrayMenu {
-        menu,
         setup,
-        new_setup,
+        cut,
         login,
         login_failed: AtomicBool::new(false),
     };
@@ -123,16 +115,19 @@ pub fn create_tray(app: &App, current: &Result<SetupView, String>) -> tauri::Res
 
 fn on_menu_event(app: &AppHandle, event: MenuEvent) {
     match event.id().as_ref() {
-        "otevrit" | NEW_SETUP_ID => {
+        "otevrit" => {
             // Na pokyn uživatele (ne pravidelným dotazováním) se sestava přečte znovu, aby
             // menu i okno nebyly zastaralé třeba po `awp-probe slice` za běhu aplikace.
             // Události menu chodí v hlavním vlákně.
             match MainThreadMarker::new() {
-                Some(mtm) => refresh(app, mtm),
+                Some(mtm) => {
+                    refresh(app, mtm);
+                }
                 None => eprintln!("událost menu nepřišla v hlavním vlákně, sestava se neobnoví"),
             }
             open_window(app);
         }
+        CUT_ID => pick_and_cut(app, true),
         LOGIN_ID => toggle_login(app),
         "ukoncit" => app.exit(0),
         _ => {}
@@ -185,7 +180,7 @@ fn show_login(app: &AppHandle) {
 }
 
 /// Zobrazí hlavní okno a přenese ho do popředí.
-fn open_window(app: &AppHandle) {
+pub(super) fn open_window(app: &AppHandle) {
     let Some(window) = app.get_webview_window("main") else {
         eprintln!("okno main neexistuje");
         return;
