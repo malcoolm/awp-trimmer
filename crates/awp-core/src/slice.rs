@@ -330,28 +330,7 @@ mod tests {
     use image::{ExtendedColorType, ImageEncoder, Rgb, RgbImage, Rgba, RgbaImage};
 
     use super::*;
-
-    fn pattern(width: u32, height: u32) -> RgbImage {
-        RgbImage::from_fn(width, height, |x, y| {
-            Rgb([(x * 60) as u8, (y * 80) as u8, ((x + y) * 30) as u8])
-        })
-    }
-
-    fn png_bytes(img: &RgbImage, exif: Option<Vec<u8>>) -> Vec<u8> {
-        let mut out = Vec::new();
-        let mut enc = PngEncoder::new(&mut out);
-        if let Some(exif) = exif {
-            enc.set_exif_metadata(exif).unwrap();
-        }
-        enc.write_image(
-            img.as_raw(),
-            img.width(),
-            img.height(),
-            ExtendedColorType::Rgb8,
-        )
-        .unwrap();
-        out
-    }
+    use crate::fixtures::{pattern, png_bytes};
 
     fn jpeg_bytes(img: &RgbImage) -> Vec<u8> {
         let mut out = Vec::new();

@@ -1,5 +1,8 @@
 //! Testovací pomocníci: displeje a sestava ze skutečného ověření (`docs/macos-overeni.md`).
 
+use image::codecs::png::PngEncoder;
+use image::{ExtendedColorType, ImageEncoder, Rgb, RgbImage};
+
 use crate::display::{Display, DisplayIdentity, PixelSize, PointRect, Rotation, SizeMm};
 use crate::setup::{Setup, SetupMember};
 
@@ -92,4 +95,28 @@ pub fn member(setup: &Setup, identity: &DisplayIdentity) -> SetupMember {
         .find(|d| d.member.identities.iter().any(|m| &m.identity == identity))
         .map(|d| d.member.clone())
         .expect("člen se zadanou identitou")
+}
+
+/// Syntetický obrázek se vzorem, ve kterém se liší každý pixel.
+pub fn pattern(width: u32, height: u32) -> RgbImage {
+    RgbImage::from_fn(width, height, |x, y| {
+        Rgb([(x * 60) as u8, (y * 80) as u8, ((x + y) * 30) as u8])
+    })
+}
+
+/// PNG z obrázku, volitelně s EXIF metadaty.
+pub fn png_bytes(img: &RgbImage, exif: Option<Vec<u8>>) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut enc = PngEncoder::new(&mut out);
+    if let Some(exif) = exif {
+        enc.set_exif_metadata(exif).unwrap();
+    }
+    enc.write_image(
+        img.as_raw(),
+        img.width(),
+        img.height(),
+        ExtendedColorType::Rgb8,
+    )
+    .unwrap();
+    out
 }

@@ -2,6 +2,7 @@
 
 pub mod adjacency;
 pub mod crop;
+pub mod cut;
 pub mod display;
 #[cfg(test)]
 mod fixtures;

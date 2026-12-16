@@ -33,7 +33,7 @@ pub struct SetupView {
 }
 
 /// Název displeje pro zobrazení: oříznutý, prázdný se nahradí „Neznámý monitor“.
-fn display_name(name: &str) -> String {
+pub(crate) fn display_name(name: &str) -> String {
     let name = name.trim();
     if name.is_empty() {
         UNKNOWN_MONITOR.to_string()
