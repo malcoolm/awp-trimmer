@@ -41,7 +41,7 @@ Potřeba je Rust přes `rustup` (verzi zafixuje `rust-toolchain.toml`) a `cargo-
 ```
 cargo xtask check                                       # clippy, cargo deny, testy
 cargo run -p awp-macos --example awp-probe -- list      # displeje, jak je vidí aplikace
-cargo run -p awp-macos --release --example awp-probe -- slice <obrázek>   # vývojový nástroj: nakrájí obrázek pro aktuální sestavu (mezera 15 mm)
+cargo run -p awp-macos --release --example awp-probe -- slice <obrázek>
 ```
 
 Příkaz `slice` je jen vývojový nástroj; potřebuje klon repozitáře a Rust. Výchozí mezera

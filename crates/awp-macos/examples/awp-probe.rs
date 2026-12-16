@@ -140,22 +140,24 @@ mod probe {
         let setup = awp_core::setup::Setup::from_displays(&displays);
         let store = awp_core::store::Store::new(awp_macos::app_support_dir()?);
         let result = awp_core::cut::cut_for_setup(&store, &setup, image, gap(mezera)?)?;
-        let state = store.load()?;
+        // Řezy i `state.json` jsou už zapsané; chyby níže to musí říct.
+        let applied = |e: String| format!("Obrázek je nakrájený, ale pozadí nejde nastavit: {e}");
+        let state = store.load().map_err(|e| applied(e.to_string()))?;
         let stored = state
             .find(&result.setup_id)
-            .ok_or("záznam sestavy po krájení chybí")?;
+            .ok_or_else(|| applied("záznam sestavy po krájení chybí".into()))?;
+        let assignments = store
+            .assignments(&setup, stored)
+            .map_err(|e| applied(e.to_string()))?;
         // Stav je už uložený s novou generací. Když nastavení některého displeje selže, ostatní
         // můžou zůstat se starým obrázkem a soubory zůstanou (nic nevisí do prázdna); nové
         // spuštění nebo aplikace je nastaví znovu.
         let mut out = Vec::new();
-        for a in store.assignments(&setup, stored)? {
-            awp_macos::set_wallpaper(mtm, a.system_id, &a.path)?;
-            let name = setup
-                .displays
-                .iter()
-                .find(|d| d.display.system_id == a.system_id)
-                .map(|d| d.display.name.clone())
-                .unwrap_or_default();
+        // `assignments` vrací položky ve stejném pořadí jako `setup.displays`.
+        for (a, d) in assignments.iter().zip(&setup.displays) {
+            awp_macos::set_wallpaper(mtm, a.system_id, &a.path)
+                .map_err(|e| applied(e.to_string()))?;
+            let name = &d.display.name;
             let mirrors: Vec<u32> = displays
                 .iter()
                 .filter(|d| d.mirror_of == Some(a.system_id))
