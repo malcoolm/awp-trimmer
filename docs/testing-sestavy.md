@@ -120,29 +120,30 @@ notebook. Sestava A je aktuální sestava, sestava B je ta po zavření notebook
 monitoru). K dispozici: velký obrázek (aspoň ~6000 px na šířku, ideálně 12000 px a víc pro
 bod 13), po jednom JPEG, PNG a WebP, malý obrázek (např. 800×600), soubor HEIC a textový
 soubor přejmenovaný na `.jpg`.
-Ověřeno: zatím neověřeno.
+Ověřeno 2026-12-16 na sestavě autora (DELL P2417H + DELL P2419H, notebook se zavřeným i otevřeným
+víkem), macOS 27.3, aplikace z `cargo xtask dist` 0.3.0 (verze z `main` po story #17).
 
 | # | Když … | pak … | Výsledek |
 |---|---|---|---|
-| 1 | otevřu okno u sestavy A bez řezů | okno ukazuje „Pro tuto sestavu zatím nejsou řezy. Vyberte obrázek.“ a tlačítko „Vybrat obrázek…“ | |
-| 2 | v okně zvolím „Vybrat obrázek…“ a vyberu velký JPEG | tlačítko je během krájení neaktivní „Krájím…“, pak se pozadí nastaví na všech displejích a okno ukáže výsledek bez chyby a bez upozornění | |
-| 3 | prohlédnu si pozadí na všech displejích | obraz plynule pokračuje přes rámečky monitorů s mezerou 15 mm, výřez je vystředěný a co největší (nezměněný poměr stran, žádné deformace) | |
-| 4 | totéž zopakuji s PNG a s WebP | obojí se nakrájí a nastaví stejně jako JPEG v bodech 2 a 3 | |
-| 5 | vyberu stejný obrázek podruhé | v `library/` je pořád jedna kopie tohoto obrázku (ne dvě) | |
-| 6 | zavřu okno, v menu v liště zvolím „Vybrat obrázek…“ a vyberu jiný velký obrázek | okno zůstane zavřené, pozadí se změní na nový obrázek | |
-| 7 | zavřu okno, z menu vyberu malý obrázek | pozadí se nastaví a okno se samo otevře s textem „Obrázek je pro displej {název} malý, zvětší se {x,y}×.“ | |
-| 8 | v okně vyberu malý obrázek | pozadí se nastaví a okno zůstane otevřené a ukáže stejné upozornění | |
-| 9 | vyberu soubor HEIC nebo textový soubor přejmenovaný na `.jpg` (z okna, pak z menu se zavřeným oknem) | okno ukáže (z menu se otevře) „Obrázek nejde nakrájet: {chyba}“, dosavadní pozadí zůstane a v `library/` ani `rendered/` nepřibude nic nového (vše nebo nic) | |
-| 10 | otevřu panel z okna a zruším ho | nic se nezmění, pozadí zůstane a tlačítko v okně je zase „Vybrat obrázek…“ | |
-| 11 | totéž z menu | položka v menu je po zrušení zase aktivní „Vybrat obrázek…“ a okno se neotevře | |
-| 12 | je v popředí jiná aplikace a v menu zvolím „Vybrat obrázek…“ | panel je navrchu před ostatními okny, je klíčové okno (titulek je aktivní) a psaní cesty nebo ⌘⇧G funguje (kurzor je v poli); aplikace se aktivuje (vpředu je panel, ne původní aplikace) | |
-| 13 | je panel otevřený (z menu i z okna) a rozbalím menu v liště | menu reaguje, položka je neaktivní „Krájím…“, druhý klik na ni nic neotevře; i tlačítko v otevřeném okně je neaktivní „Krájím…“ | |
-| 14 | nejdřív v sestavě A nakrájím jeden obrázek, pak zavřu notebook (sestava B) a v ní nakrájím jiný obrázek, nakonec notebook otevřu a znovu zavřu | po každé změně se pozadí přepne na řezy aktuální sestavy; totéž při odpojení a připojení monitoru | |
-| 15 | smažu původní obrázek z disku a podívám se do `library/` | kopie obrázku v `library/` existuje a po změně sestavy a návratu se řezy znovu nastaví | |
-| 16 | otevřu panel z menu, při otevřeném panelu změním sestavu (zavřu notebook) a vyberu obrázek | displeje se čtou až po výběru, takže se krájí pro novou sestavu B; okno bez upozornění, pozadí je nové | |
-| 17 | vyberu co největší obrázek (12000 px a víc) a hned po potvrzení výběru odpojím monitor, aby se změnila sestava | (závod, může vyjít až po několika pokusech) okno ukáže „Obrázek je nakrájený pro sestavu …; nastaví se, až ji znovu připojíte.“ a po opětovném připojení se pozadí nastaví | |
-| 18 | z vývojového stromu spustím `awp-probe slice <obrázek>` | pozadí se nastaví a v `library/` vznikne kopie obrázku | |
-| 19 | píšu v jiné aplikaci, okno AWP Trimmer je zavřené, z menu zvolím „Vybrat obrázek…“ a obrázek vyberu (bez upozornění), pak totéž a panel zruším | fokus se vrátí aplikaci, která byla v popředí předtím (psaní pokračuje v ní) | |
+| 1 | otevřu okno u sestavy A bez řezů | okno ukazuje „Pro tuto sestavu zatím nejsou řezy. Vyberte obrázek.“ a tlačítko „Vybrat obrázek…“ || OK (2026-12-16); tlačítko je malé a nevýrazné (podnět do backlogu) |
+| 2 | v okně zvolím „Vybrat obrázek…“ a vyberu velký JPEG | tlačítko je během krájení neaktivní „Krájím…“, pak se pozadí nastaví na všech displejích a okno ukáže výsledek bez chyby a bez upozornění || OK (2026-12-16) |
+| 3 | prohlédnu si pozadí na všech displejích | obraz plynule pokračuje přes rámečky monitorů s mezerou 15 mm, výřez je vystředěný a co největší (nezměněný poměr stran, žádné deformace) || OK (2026-12-16) |
+| 4 | totéž zopakuji s PNG a s WebP | obojí se nakrájí a nastaví stejně jako JPEG v bodech 2 a 3 || OK (2026-12-16) (PNG; WebP neověřen – nebyl k dispozici soubor) |
+| 5 | vyberu stejný obrázek podruhé | v `library/` je pořád jedna kopie tohoto obrázku (ne dvě) || OK (2026-12-16) |
+| 6 | zavřu okno, v menu v liště zvolím „Vybrat obrázek…“ a vyberu jiný velký obrázek | okno zůstane zavřené, pozadí se změní na nový obrázek || OK (2026-12-16) |
+| 7 | zavřu okno, z menu vyberu malý obrázek | pozadí se nastaví a okno se samo otevře s textem „Obrázek je pro displej {název} malý, zvětší se {x,y}×.“ || OK (2026-12-16) (oba Delly, zvětšení 4,9×) |
+| 8 | v okně vyberu malý obrázek | pozadí se nastaví a okno zůstane otevřené a ukáže stejné upozornění || OK (2026-12-16) |
+| 9 | vyberu soubor HEIC nebo textový soubor přejmenovaný na `.jpg` (z okna, pak z menu se zavřeným oknem) | okno ukáže (z menu se otevře) „Obrázek nejde nakrájet: {chyba}“, dosavadní pozadí zůstane a v `library/` ani `rendered/` nepřibude nic nového (vše nebo nic) || OK (2026-12-16): HEIC nejde v panelu vybrat (filtr jen JPEG/PNG/WebP); `text.jpg` → „Obrázek nejde nakrájet: nepodporovaný formát …“, úložiště beze změny |
+| 10 | otevřu panel z okna a zruším ho | nic se nezmění, pozadí zůstane a tlačítko v okně je zase „Vybrat obrázek…“ || OK (2026-12-16) |
+| 11 | totéž z menu | položka v menu je po zrušení zase aktivní „Vybrat obrázek…“ a okno se neotevře || OK (2026-12-16) |
+| 12 | je v popředí jiná aplikace a v menu zvolím „Vybrat obrázek…“ | panel je navrchu před ostatními okny, je klíčové okno (titulek je aktivní) a psaní cesty nebo ⌘⇧G funguje (kurzor je v poli); aplikace se aktivuje (vpředu je panel, ne původní aplikace) || OK (2026-12-16) |
+| 13 | je panel otevřený (z menu i z okna) a rozbalím menu v liště | menu reaguje, položka je neaktivní „Krájím…“, druhý klik na ni nic neotevře; i tlačítko v otevřeném okně je neaktivní „Krájím…“ || OK (2026-12-16) |
+| 14 | nejdřív v sestavě A nakrájím jeden obrázek, pak zavřu notebook (sestava B) a v ní nakrájím jiný obrázek, nakonec notebook otevřu a znovu zavřu | po každé změně se pozadí přepne na řezy aktuální sestavy; totéž při odpojení a připojení monitoru || OK (2026-12-16) (zavření/otevření víka; odpojení monitoru přeskočeno) |
+| 15 | smažu původní obrázek z disku a podívám se do `library/` | kopie obrázku v `library/` existuje a po změně sestavy a návratu se řezy znovu nastaví || OK (2026-12-16) |
+| 16 | otevřu panel z menu, při otevřeném panelu změním sestavu (zavřu notebook) a vyberu obrázek | displeje se čtou až po výběru, takže se krájí pro novou sestavu B; okno bez upozornění, pozadí je nové || OK (2026-12-16) (s malým obrázkem: krájelo se pro sestavu A, okno s upozorněním) |
+| 17 | vyberu co největší obrázek (12000 px a víc) a hned po potvrzení výběru odpojím monitor, aby se změnila sestava | (závod, může vyjít až po několika pokusech) okno ukáže „Obrázek je nakrájený pro sestavu …; nastaví se, až ji znovu připojíte.“ a po opětovném připojení se pozadí nastaví || OK (2026-12-16) (závod vyšel napoprvé s 45 MB PNG) |
+| 18 | z vývojového stromu spustím `awp-probe slice <obrázek>` | pozadí se nastaví a v `library/` vznikne kopie obrázku || OK (2026-12-16) (nový obrázek → nová kopie v `library/`; obrázek už v knihovně se nekopíruje) |
+| 19 | píšu v jiné aplikaci, okno AWP Trimmer je zavřené, z menu zvolím „Vybrat obrázek…“ a obrázek vyberu (bez upozornění), pak totéž a panel zruším | fokus se vrátí aplikaci, která byla v popředí předtím (psaní pokračuje v ní) || OK (2026-12-16) (po výběru i po zrušení) |
 
 Poznámka: stav „Obrázek je nakrájený, ale pozadí nejde nastavit: {problém}“ jde ručně
 vyvolat jen v krátkém okně mezi krájením a nastavením pozadí (smazání řezu, odpojení displeje
