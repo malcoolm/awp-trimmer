@@ -24,8 +24,8 @@ pozadí správných monitorů.
 
 Co aplikace zatím umí: lišta ukazuje aktuální sestavu monitorů, uložené řezy se po změně
 sestavy nastaví automaticky a na všech plochách, volbou v menu se aplikace spouští po
-přihlášení. Řezy zatím vznikají jen nástrojem `awp-probe` ze zdrojů (příkaz `slice` ve
-Vývoji níže); knihovna wallpaperů a editor přijdou později.
+přihlášení. Obrázek se krájí přímo v aplikaci („Vybrat obrázek…“ v okně nebo v menu);
+knihovna wallpaperů a editor přijdou později.
 
 ### Známá omezení
 
@@ -41,10 +41,11 @@ Potřeba je Rust přes `rustup` (verzi zafixuje `rust-toolchain.toml`) a `cargo-
 ```
 cargo xtask check                                       # clippy, cargo deny, testy
 cargo run -p awp-macos --example awp-probe -- list      # displeje, jak je vidí aplikace
-cargo run -p awp-macos --release --example awp-probe -- slice <obrázek>   # nakrájí obrázek pro aktuální sestavu
+cargo run -p awp-macos --release --example awp-probe -- slice <obrázek>   # vývojový nástroj: nakrájí obrázek pro aktuální sestavu (mezera 15 mm)
 ```
 
-Příkaz `slice` potřebuje klon repozitáře a Rust.
+Příkaz `slice` je jen vývojový nástroj; potřebuje klon repozitáře a Rust. Výchozí mezera
+mezi displeji je 15 mm (`--mezera`).
 
 ### Spuštění aplikace při vývoji
 
