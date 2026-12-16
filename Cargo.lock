@@ -205,7 +205,7 @@ checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
 name = "awp-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "image",
  "serde",
@@ -216,7 +216,7 @@ dependencies = [
 
 [[package]]
 name = "awp-macos"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "awp-core",
  "block2",
@@ -233,7 +233,7 @@ dependencies = [
 
 [[package]]
 name = "awp-trimmer"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "awp-core",
  "awp-macos",
@@ -245,7 +245,7 @@ dependencies = [
 
 [[package]]
 name = "awp-ui"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "awp-core",
  "leptos",
@@ -5126,7 +5126,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "awp-core",
