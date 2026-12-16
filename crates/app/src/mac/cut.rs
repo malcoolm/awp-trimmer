@@ -6,7 +6,8 @@ use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
 use awp_core::cut::{CutResult, DEFAULT_GAP_MM, cut_for_setup};
-use awp_core::setup::{Setup, SetupId};
+use awp_core::setup::Setup;
+use awp_core::store::setup_key;
 use awp_core::view::{CutStatus, SetupView, setup_name};
 use awp_macos::MainThreadMarker;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -46,27 +47,30 @@ pub fn menu_item(status: &CutStatus) -> (&'static str, bool) {
 }
 
 /// Zda se má po krájení z menu otevřít okno: při selhání, nebo když se krájelo pro právě
-/// připojenou sestavu a je co hlásit (upozornění či problém s pozadím).
-pub fn opens_window(status: &CutStatus) -> bool {
+/// připojenou sestavu `current` a je co hlásit (upozornění či problém s pozadím). Když
+/// displeje nejde přečíst (`Err`), otevře se vždy (okno chybu ukáže).
+pub fn opens_window(status: &CutStatus, current: &Result<SetupView, String>) -> bool {
     match status {
         CutStatus::Failed(_) => true,
         CutStatus::Done {
-            current,
+            setup_key,
             warnings,
             problem,
             ..
-        } => *current && (problem.is_some() || !warnings.is_empty()),
+        } => match current {
+            Ok(view) => view.key == *setup_key && (problem.is_some() || !warnings.is_empty()),
+            Err(_) => true,
+        },
         _ => false,
     }
 }
 
-/// Výsledný stav úspěšného krájení pro sestavu `setup` (název). `current_id` je id právě
-/// připojené sestavy a `current` její pohled po `refresh`; když displeje nejde přečíst
-/// (`Err`), bere se krájení jako pro aktuální sestavu a text chyby je problém.
+/// Výsledný stav úspěšného krájení pro sestavu `setup` (název). `current` je pohled na právě
+/// připojenou sestavu po `refresh`; její problém s pozadím se převezme, jen když je to sestava,
+/// pro kterou se krájelo. Když displeje nejde přečíst (`Err`), text chyby je problém.
 pub fn done_status(
     setup: String,
     result: &CutResult,
-    current_id: Option<&SetupId>,
     current: &Result<SetupView, String>,
 ) -> CutStatus {
     let warnings = result
@@ -74,13 +78,15 @@ pub fn done_status(
         .iter()
         .map(|low| warning_text(&low.name, low.magnification))
         .collect();
-    let (current, problem) = match current {
-        Ok(view) => (current_id == Some(&result.setup_id), view.problem.clone()),
-        Err(text) => (true, Some(text.clone())),
+    let key = setup_key(&result.setup_id);
+    let problem = match current {
+        Ok(view) if view.key == key => view.problem.clone(),
+        Ok(_) => None,
+        Err(text) => Some(text.clone()),
     };
     CutStatus::Done {
         setup,
-        current,
+        setup_key: key,
         warnings,
         problem,
     }
@@ -273,18 +279,21 @@ fn complete(
         Ok(cut) => cut,
         Err(text) => return finish(app, CutStatus::Failed(text), from_menu),
     };
-    let current_id = refresh(app, mtm);
+    refresh(app, mtm);
     if let Some(store) = &app.state::<AppStore>().0 {
         store.prune(&cut.setup_id, cut.run);
     }
-    let current = app
-        .state::<CurrentSetup>()
+    let status = done_status(setup_name(setup), &cut, &current_setup(app));
+    finish(app, status, from_menu);
+}
+
+/// Kopie pohledu na právě připojenou sestavu (jak ji naposledy přečetl `refresh`).
+fn current_setup(app: &AppHandle) -> Result<SetupView, String> {
+    app.state::<CurrentSetup>()
         .0
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .clone();
-    let status = done_status(setup_name(setup), &cut, current_id.as_ref(), &current);
-    finish(app, status, from_menu);
+        .clone()
 }
 
 /// Zapíše výsledek krájení, chybu vypíše na stderr, obnoví menu, oznámí změnu oknu a při
@@ -293,7 +302,7 @@ fn finish(app: &AppHandle, status: CutStatus, from_menu: bool) {
     if let CutStatus::Failed(text) = &status {
         eprintln!("krájení selhalo: {text}");
     }
-    let open = from_menu && opens_window(&status);
+    let open = from_menu && opens_window(&status, &current_setup(app));
     app.state::<CutState>().finish(status);
     changed(app);
     if open {
@@ -315,22 +324,28 @@ fn changed(app: &AppHandle) {
 mod tests {
     use super::*;
     use awp_core::cut::LowResolutionNamed;
-    use awp_core::setup::SetupMember;
-
-    fn done(current: bool, warnings: &[&str], problem: Option<&str>) -> CutStatus {
-        CutStatus::Done {
-            setup: "DELL".to_string(),
-            current,
-            warnings: warnings.iter().map(|w| w.to_string()).collect(),
-            problem: problem.map(str::to_string),
-        }
-    }
+    use awp_core::setup::{SetupId, SetupMember};
+    use awp_core::store::setup_key;
 
     fn id(ordinal: u32) -> SetupId {
         SetupId(vec![SetupMember {
             identities: Vec::new(),
             ordinal,
         }])
+    }
+
+    /// Klíč sestavy, pro kterou se krájelo (`cut_result`).
+    fn cut_key() -> String {
+        setup_key(&id(1))
+    }
+
+    fn done(warnings: &[&str], problem: Option<&str>) -> CutStatus {
+        CutStatus::Done {
+            setup: "DELL".to_string(),
+            setup_key: cut_key(),
+            warnings: warnings.iter().map(|w| w.to_string()).collect(),
+            problem: problem.map(str::to_string),
+        }
     }
 
     fn cut_result(low: &[(&str, f64)]) -> CutResult {
@@ -351,9 +366,11 @@ mod tests {
         }
     }
 
-    fn setup_view(problem: Option<&str>) -> Result<SetupView, String> {
+    /// Připojená sestava `ordinal` (1 = ta, pro kterou se krájelo) s problémem `problem`.
+    fn setup_view(ordinal: u32, problem: Option<&str>) -> Result<SetupView, String> {
         Ok(SetupView {
             name: "DELL".to_string(),
+            key: setup_key(&id(ordinal)),
             displays: Vec::new(),
             known: true,
             problem: problem.map(str::to_string),
@@ -365,13 +382,11 @@ mod tests {
         let status = done_status(
             "DELL".to_string(),
             &cut_result(&[("DELL P2419H", 1.44)]),
-            Some(&id(1)),
-            &setup_view(None),
+            &setup_view(1, None),
         );
         assert_eq!(
             status,
             done(
-                true,
                 &["Obrázek je pro displej DELL P2419H malý, zvětší se 1,4×."],
                 None
             )
@@ -383,21 +398,19 @@ mod tests {
         let status = done_status(
             "DELL".to_string(),
             &cut_result(&[]),
-            Some(&id(1)),
-            &setup_view(Some("pozadí")),
+            &setup_view(1, Some("pozadí")),
         );
-        assert_eq!(status, done(true, &[], Some("pozadí")));
+        assert_eq!(status, done(&[], Some("pozadí")));
     }
 
     #[test]
-    fn done_for_other_setup_is_not_current() {
+    fn done_for_other_setup_ignores_problem() {
         let status = done_status(
             "DELL".to_string(),
             &cut_result(&[]),
-            Some(&id(2)),
-            &setup_view(None),
+            &setup_view(2, Some("pozadí")),
         );
-        assert_eq!(status, done(false, &[], None));
+        assert_eq!(status, done(&[], None));
     }
 
     #[test]
@@ -405,10 +418,9 @@ mod tests {
         let status = done_status(
             "DELL".to_string(),
             &cut_result(&[]),
-            None,
             &Err("čtení selhalo".to_string()),
         );
-        assert_eq!(status, done(true, &[], Some("čtení selhalo")));
+        assert_eq!(status, done(&[], Some("čtení selhalo")));
     }
 
     #[test]
@@ -428,7 +440,7 @@ mod tests {
     fn menu_when_idle_or_done() {
         for status in [
             CutStatus::Idle,
-            done(true, &[], None),
+            done(&[], None),
             CutStatus::Failed("chyba".to_string()),
         ] {
             assert_eq!(menu_item(&status), ("Vybrat obrázek…", true));
@@ -437,29 +449,46 @@ mod tests {
 
     #[test]
     fn opens_window_on_failure() {
-        assert!(opens_window(&CutStatus::Failed("chyba".to_string())));
+        let failed = CutStatus::Failed("chyba".to_string());
+        assert!(opens_window(&failed, &setup_view(1, None)));
+        assert!(opens_window(&failed, &Err("čtení selhalo".to_string())));
     }
 
     #[test]
     fn opens_window_on_warning() {
-        assert!(opens_window(&done(true, &["malý"], None)));
+        assert!(opens_window(&done(&["malý"], None), &setup_view(1, None)));
     }
 
     #[test]
     fn opens_window_on_problem() {
-        assert!(opens_window(&done(true, &[], Some("pozadí"))));
+        assert!(opens_window(
+            &done(&[], Some("pozadí")),
+            &setup_view(1, Some("pozadí"))
+        ));
+    }
+
+    #[test]
+    fn opens_window_when_displays_unreadable() {
+        assert!(opens_window(
+            &done(&[], Some("čtení selhalo")),
+            &Err("čtení selhalo".to_string())
+        ));
     }
 
     #[test]
     fn no_window_on_clean_success() {
-        assert!(!opens_window(&done(true, &[], None)));
-        assert!(!opens_window(&CutStatus::Idle));
-        assert!(!opens_window(&CutStatus::Busy));
+        let current = setup_view(1, None);
+        assert!(!opens_window(&done(&[], None), &current));
+        assert!(!opens_window(&CutStatus::Idle, &current));
+        assert!(!opens_window(&CutStatus::Busy, &current));
     }
 
     #[test]
     fn no_window_for_other_setup() {
-        assert!(!opens_window(&done(false, &["malý"], Some("pozadí"))));
+        assert!(!opens_window(
+            &done(&["malý"], Some("pozadí")),
+            &setup_view(2, None)
+        ));
     }
 
     #[test]
@@ -488,9 +517,9 @@ mod tests {
     fn cancel_outside_busy_changes_nothing() {
         let state = CutState::default();
         assert!(state.try_begin());
-        state.finish(done(true, &[], None));
+        state.finish(done(&[], None));
         state.cancel();
-        assert_eq!(state.get(), done(true, &[], None));
+        assert_eq!(state.get(), done(&[], None));
     }
 
     #[test]
@@ -499,9 +528,9 @@ mod tests {
         assert!(state.try_begin());
         state.finish(failed());
         assert!(state.try_begin());
-        state.finish(done(true, &[], None));
+        state.finish(done(&[], None));
         state.cancel();
-        assert_eq!(state.get(), done(true, &[], None));
+        assert_eq!(state.get(), done(&[], None));
     }
 
     #[test]

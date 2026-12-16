@@ -34,6 +34,7 @@ mod tests {
     fn view(name: &str) -> SetupView {
         SetupView {
             name: name.to_string(),
+            key: "k".to_string(),
             displays: Vec::new(),
             known: false,
             problem: None,

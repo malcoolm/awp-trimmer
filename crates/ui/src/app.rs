@@ -12,6 +12,9 @@ pub fn App() -> impl IntoView {
     tauri::on_setup_changed(move || sestava.refetch());
     let krajeni = LocalResource::new(tauri::stav_krajeni);
     tauri::on_cut_changed(move || krajeni.refetch());
+    // Chyba příkazu `vybrat_obrazek`; žije tady, aby ji nesmazalo nové načtení sestavy
+    // (komponenty pod `Transition` se při něm vytvoří znovu).
+    let selhani = RwSignal::new(None::<String>);
 
     view! {
         <Transition fallback=|| view! { <p>"Načítám…"</p> }>
@@ -19,7 +22,7 @@ pub fn App() -> impl IntoView {
                 sestava
                     .get()
                     .map(|vysledek| match vysledek {
-                        Ok(sestava) => view! { <Sestava sestava krajeni /> }.into_any(),
+                        Ok(sestava) => view! { <Sestava sestava krajeni selhani /> }.into_any(),
                         Err(text) => view! { <p class="chyba">{text}</p> }.into_any(),
                     })
             }}
@@ -28,14 +31,25 @@ pub fn App() -> impl IntoView {
 }
 
 #[component]
-fn Sestava(sestava: SetupView, krajeni: LocalResource<Result<CutStatus, String>>) -> impl IntoView {
+fn Sestava(
+    sestava: SetupView,
+    krajeni: LocalResource<Result<CutStatus, String>>,
+    selhani: RwSignal<Option<String>>,
+) -> impl IntoView {
+    let klic = sestava.key.clone();
+    let problem = {
+        let sestava = sestava.clone();
+        move || {
+            let stav = krajeni.get();
+            let stav = stav.as_ref().and_then(|v| v.as_ref().ok());
+            sestava.shown_problem(stav).map(|text| {
+                view! { <p class="chyba">{format!("Pozadí nejde nastavit: {text}")}</p> }
+            })
+        }
+    };
     view! {
         <h1>{sestava.name}</h1>
-        {sestava
-            .problem
-            .map(|text| {
-                view! { <p class="chyba">{format!("Pozadí nejde nastavit: {text}")}</p> }
-            })}
+        {problem}
         {(!sestava.known)
             .then(|| {
                 view! {
@@ -44,7 +58,7 @@ fn Sestava(sestava: SetupView, krajeni: LocalResource<Result<CutStatus, String>>
                     </p>
                 }
             })}
-        <Krajeni krajeni />
+        <Krajeni krajeni selhani klic />
         <table>
             <thead>
                 <tr>
@@ -62,12 +76,16 @@ fn Sestava(sestava: SetupView, krajeni: LocalResource<Result<CutStatus, String>>
     }
 }
 
-/// Tlačítko pro výběr obrázku a pod ním výsledek posledního krájení.
+/// Tlačítko pro výběr obrázku a pod ním výsledek posledního krájení; `klic` je klíč
+/// zobrazené (právě připojené) sestavy.
 #[component]
-fn Krajeni(krajeni: LocalResource<Result<CutStatus, String>>) -> impl IntoView {
+fn Krajeni(
+    krajeni: LocalResource<Result<CutStatus, String>>,
+    selhani: RwSignal<Option<String>>,
+    klic: String,
+) -> impl IntoView {
     let stav = move || krajeni.get();
     let zaneprazdneno = move || matches!(stav(), Some(Ok(CutStatus::Busy)));
-    let selhani = RwSignal::new(None::<String>);
     let vybrat = move |_| {
         selhani.set(None);
         wasm_bindgen_futures::spawn_local(async move {
@@ -86,7 +104,7 @@ fn Krajeni(krajeni: LocalResource<Result<CutStatus, String>>) -> impl IntoView {
         {move || match stav() {
             Some(Ok(stav)) => {
                 stav
-                    .notices()
+                    .notices(&klic)
                     .into_iter()
                     .map(|n| {
                         let trida = if n.error { "chyba" } else { "napoveda" };

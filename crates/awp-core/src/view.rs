@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::display::{PixelSize, Rotation, SizeMm};
 use crate::setup::Setup;
 use crate::size::display_size_mm;
+use crate::store::setup_key;
 
 /// Název displeje bez názvu.
 const UNKNOWN_MONITOR: &str = "Neznámý monitor";
@@ -25,6 +26,9 @@ pub struct DisplayView {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SetupView {
     pub name: String,
+    /// Stabilní klíč sestavy (`setup_key`); podle něj okno pozná, pro kterou sestavu je
+    /// výsledek krájení.
+    pub key: String,
     pub displays: Vec<DisplayView>,
     /// Zda je sestava známá (má uložené řezy); `setup_view` vrací `false`, vyplní aplikace.
     pub known: bool,
@@ -43,11 +47,12 @@ pub enum CutStatus {
     Done {
         /// Název sestavy, pro kterou se krájelo.
         setup: String,
-        /// Zda je to právě připojená sestava.
-        current: bool,
+        /// Stabilní klíč sestavy, pro kterou se krájelo (`setup_key`).
+        setup_key: String,
         /// Hotové texty upozornění (například nízké rozlišení).
         warnings: Vec<String>,
-        /// Proč se pozadí nepodařilo nastavit.
+        /// Proč se pozadí nepodařilo nastavit; jen když se krájelo pro sestavu, která byla
+        /// po krájení připojená.
         problem: Option<String>,
     },
     /// Krájení selhalo; text je důvod.
@@ -73,7 +78,9 @@ impl CutNotice {
 
 impl CutStatus {
     /// Co se má v okně zobrazit pod tlačítkem: chyba, nebo upozornění (v pořadí zobrazení).
-    pub fn notices(&self) -> Vec<CutNotice> {
+    /// `current_key` je klíč právě připojené sestavy: když se krájelo pro jinou, okno jen
+    /// řekne, pro kterou (problém s pozadím ani upozornění se jí netýkají).
+    pub fn notices(&self, current_key: &str) -> Vec<CutNotice> {
         match self {
             Self::Idle | Self::Busy => Vec::new(),
             Self::Failed(reason) => {
@@ -82,19 +89,33 @@ impl CutStatus {
                 ))]
             }
             Self::Done {
+                setup, setup_key, ..
+            } if setup_key != current_key => vec![CutNotice::hint(format!(
+                "Obrázek je nakrájený pro sestavu {setup}; nastaví se, až ji znovu připojíte."
+            ))],
+            Self::Done {
                 problem: Some(problem),
                 ..
             } => vec![CutNotice::error(format!(
                 "Obrázek je nakrájený, ale pozadí nejde nastavit: {problem}"
             ))],
-            Self::Done {
-                setup,
-                current: false,
-                ..
-            } => vec![CutNotice::hint(format!(
-                "Obrázek je nakrájený pro sestavu {setup}; nastaví se, až ji znovu připojíte."
-            ))],
             Self::Done { warnings, .. } => warnings.iter().cloned().map(CutNotice::hint).collect(),
+        }
+    }
+}
+
+impl SetupView {
+    /// Problém s pozadím, který má okno ukázat u sestavy. Skryje se, když ho už ukazuje
+    /// výsledek krájení `cut` pro tuto sestavu (stejný text), aby nebyl v okně dvakrát.
+    pub fn shown_problem(&self, cut: Option<&CutStatus>) -> Option<&str> {
+        let problem = self.problem.as_deref()?;
+        match cut {
+            Some(CutStatus::Done {
+                setup_key,
+                problem: Some(cut_problem),
+                ..
+            }) if *setup_key == self.key && cut_problem == problem => None,
+            _ => Some(problem),
         }
     }
 }
@@ -142,6 +163,7 @@ pub fn setup_name(setup: &Setup) -> String {
 pub fn setup_view(setup: &Setup) -> SetupView {
     SetupView {
         name: setup_name(setup),
+        key: setup_key(&setup.id()),
         displays: setup
             .displays
             .iter()
@@ -164,33 +186,48 @@ mod tests {
     use crate::display::Display;
     use crate::fixtures::{DELL_L, DELL_R, dell, notebook, verified_displays, verified_setup};
 
-    fn done(current: bool, problem: Option<&str>) -> CutStatus {
+    /// Klíč sestavy, pro kterou se v testech krájelo.
+    const CUT_KEY: &str = "k1";
+    /// Klíč jiné sestavy.
+    const OTHER_KEY: &str = "k2";
+
+    fn done(problem: Option<&str>) -> CutStatus {
         CutStatus::Done {
             setup: "DELL".into(),
-            current,
+            setup_key: CUT_KEY.into(),
             warnings: vec!["Malé rozlišení".into(), "Druhé".into()],
+            problem: problem.map(String::from),
+        }
+    }
+
+    fn view(key: &str, problem: Option<&str>) -> SetupView {
+        SetupView {
+            name: "DELL".into(),
+            key: key.into(),
+            displays: Vec::new(),
+            known: true,
             problem: problem.map(String::from),
         }
     }
 
     #[test]
     fn notices_idle_and_busy_are_empty() {
-        assert!(CutStatus::Idle.notices().is_empty());
-        assert!(CutStatus::Busy.notices().is_empty());
+        assert!(CutStatus::Idle.notices(CUT_KEY).is_empty());
+        assert!(CutStatus::Busy.notices(CUT_KEY).is_empty());
     }
 
     #[test]
     fn notices_failed_is_error() {
         assert_eq!(
-            CutStatus::Failed("x".into()).notices(),
+            CutStatus::Failed("x".into()).notices(CUT_KEY),
             vec![CutNotice::error("Obrázek nejde nakrájet: x".into())]
         );
     }
 
     #[test]
-    fn notices_problem_wins_over_other_setup() {
+    fn notices_problem_of_current_setup_is_error() {
         assert_eq!(
-            done(false, Some("p")).notices(),
+            done(Some("p")).notices(CUT_KEY),
             vec![CutNotice::error(
                 "Obrázek je nakrájený, ale pozadí nejde nastavit: p".into()
             )]
@@ -198,9 +235,19 @@ mod tests {
     }
 
     #[test]
+    fn notices_other_setup_ignores_problem() {
+        assert_eq!(
+            done(Some("p")).notices(OTHER_KEY),
+            vec![CutNotice::hint(
+                "Obrázek je nakrájený pro sestavu DELL; nastaví se, až ji znovu připojíte.".into()
+            )]
+        );
+    }
+
+    #[test]
     fn notices_other_setup_is_hint() {
         assert_eq!(
-            done(false, None).notices(),
+            done(None).notices(OTHER_KEY),
             vec![CutNotice::hint(
                 "Obrázek je nakrájený pro sestavu DELL; nastaví se, až ji znovu připojíte.".into()
             )]
@@ -209,10 +256,41 @@ mod tests {
 
     #[test]
     fn notices_current_lists_warnings() {
-        let n = done(true, None).notices();
+        let n = done(None).notices(CUT_KEY);
         assert_eq!(n.len(), 2);
         assert!(n.iter().all(|x| !x.error));
         assert_eq!(n[0].text, "Malé rozlišení");
+    }
+
+    #[test]
+    fn shown_problem_without_cut_result() {
+        let setup = view(CUT_KEY, Some("p"));
+        assert_eq!(setup.shown_problem(None), Some("p"));
+        assert_eq!(setup.shown_problem(Some(&CutStatus::Idle)), Some("p"));
+        assert_eq!(view(CUT_KEY, None).shown_problem(None), None);
+    }
+
+    #[test]
+    fn shown_problem_hidden_when_cut_result_reports_it() {
+        let setup = view(CUT_KEY, Some("p"));
+        assert_eq!(setup.shown_problem(Some(&done(Some("p")))), None);
+    }
+
+    #[test]
+    fn shown_problem_kept_when_cut_result_differs() {
+        let setup = view(CUT_KEY, Some("p"));
+        assert_eq!(setup.shown_problem(Some(&done(Some("q")))), Some("p"));
+        assert_eq!(setup.shown_problem(Some(&done(None))), Some("p"));
+        assert_eq!(
+            setup.shown_problem(Some(&CutStatus::Failed("p".into()))),
+            Some("p")
+        );
+    }
+
+    #[test]
+    fn shown_problem_kept_for_cut_of_other_setup() {
+        let setup = view(OTHER_KEY, Some("p"));
+        assert_eq!(setup.shown_problem(Some(&done(Some("p")))), Some("p"));
     }
 
     fn named(mut d: Display, name: &str) -> Display {
@@ -287,6 +365,7 @@ mod tests {
     fn view_lists_displays() {
         let setup = verified_setup();
         let view = setup_view(&setup);
+        assert_eq!(view.key, setup_key(&setup.id()));
         assert!(!view.known);
         assert_eq!(view.problem, None);
         assert_eq!(view.displays.len(), 3);
