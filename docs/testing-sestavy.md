@@ -108,3 +108,28 @@ Ověřeno 2026-12-15 na Macu autora (macOS 27.3, účet správce), aplikace z `c
 | 4 | volbu v menu odškrtnu, odhlásím se a přihlásím | aplikace se nespustí | OK (2026-12-15) |
 | 5 | rozbalím zip ve Stažených, označím ho jako stažený (`xattr -w com.apple.quarantine '0081;00000000;Safari;' "AWP Trimmer.app"`), povolím a spustím bez přesunu; `ps -o comm= -p $(pgrep awp-trimmer)` musí obsahovat `AppTranslocation`, jinak je bod neprůkazný | položka je neaktivní „Spouštět po přihlášení (nejdřív přesuňte do Aplikací)“ | OK (2026-12-15): `ps` ukázal cestu v `AppTranslocation`; Gatekeeper nezablokoval, stejná aplikace už byla povolená dřív |
 | 6 | spustím `cargo xtask dev` | položka je neaktivní „Spouštět po přihlášení (jen v sestavené aplikaci)“ | OK (2026-12-15) |
+
+## Krájení v aplikaci (story #17)
+
+Příprava: aplikace z `cargo xtask dist` (zip rozbalený a povolený), nový uživatel nebo
+smazané úložiště `~/Library/Application Support/awp-trimmer` (podadresáře `library/`,
+`rendered/` a soubor `state.json`), takže aktuální sestava nemá řezy. K dispozici velký
+obrázek (aspoň ~6000 px na šířku), malý obrázek (např. 800×600), soubor HEIC a textový soubor
+přejmenovaný na `.jpg`.
+Ověřeno: zatím neověřeno.
+
+| # | Když … | pak … | Výsledek |
+|---|---|---|---|
+| 1 | otevřu okno u sestavy bez řezů | okno ukazuje „Pro tuto sestavu zatím nejsou řezy. Vyberte obrázek.“ a tlačítko „Vybrat obrázek…“ | |
+| 2 | zvolím „Vybrat obrázek…“ a vyberu velký obrázek | tlačítko je během krájení neaktivní „Krájím…“, pak se pozadí nastaví na všech displejích a okno ukáže výsledek (bez chyby) | |
+| 3 | zavřu okno a v menu v liště zvolím položku pro výběr obrázku, vyberu jiný velký obrázek | okno zůstane zavřené, pozadí se změní na nový obrázek | |
+| 4 | vyberu malý obrázek (z okna) | pozadí se nastaví a okno se otevře s textem „Obrázek je pro displej {název} malý, zvětší se {x,y}×.“ | |
+| 5 | vyberu soubor HEIC nebo textový soubor přejmenovaný na `.jpg` | okno ukáže „Obrázek nejde nakrájet: {chyba}“ a dosavadní pozadí zůstane | |
+| 6 | otevřu panel výběru a zruším ho | nic se nezmění, pozadí zůstane a tlačítko je zase „Vybrat obrázek…“ | |
+| 7 | zavřu a otevřu notebook po nakrájení (řezy obou sestav jsou různé) | po každé změně se vrátí řezy z aplikace dané sestavy | |
+| 8 | smažu původní obrázek z disku a podívám se do `~/Library/Application Support/awp-trimmer/library/` | kopie obrázku v `library/` existuje a pozadí dál funguje (po změně sestavy a návratu se řezy znovu nastaví) | |
+| 9 | je v popředí jiná aplikace a v menu zvolím výběr obrázku | panel je navrchu před ostatními okny, přijímá klávesnici (psaní cesty, ⌘⇧G) a aplikace se aktivuje | |
+| 10 | je panel otevřený a klikám v menu v liště | menu reaguje; druhý klik na neaktivní položku „Krájím…“ nic dalšího neotevře | |
+| 11 | spustím výběr z okna a během krájení odpojím monitor (změní se sestava) | po dokončení okno ukáže „Obrázek je nakrájený pro sestavu …; nastaví se, až ji znovu připojíte.“ a po opětovném připojení se pozadí nastaví | |
+| 12 | je kopie nakrájená, ale nastavení pozadí selže (např. smazaný řez) | okno ukáže „Obrázek je nakrájený, ale pozadí nejde nastavit: {problém}“ | |
+| 13 | z vývojového stromu spustím `awp-probe slice <obrázek>` | pozadí se nastaví a v `library/` vznikne kopie obrázku | |
