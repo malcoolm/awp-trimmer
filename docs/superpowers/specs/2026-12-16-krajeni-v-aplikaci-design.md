@@ -45,8 +45,9 @@ výřezem a nastaví pozadí. Od té chvíle se o sestavu stará sama (#10, #11)
 
 | Varianta | Pro | Proti |
 |---|---|---|
-| **Plugin Tauri `dialog`** (zvoleno) | Oficiální, systémový otevírací panel (`NSOpenPanel`), volá se z Rustu, funguje i bez otevřeného okna. Žádný nový `unsafe`. | Další závislost. |
-| Vlastní `NSOpenPanel` v `awp-macos` | Plná kontrola. | Víc kódu a `unsafe`, nic navíc. |
+| **`rfd`** (zvoleno při implementaci) | Synchronní `FileDialog::pick_file` z vedlejšího vlákna spustí samostatný modální `NSOpenPanel` (`runModal`) v hlavním vlákně přes GCD, tedy mimo obsluhu událostí tao; funguje bez okna. Žádný nový `unsafe`. | Další závislost; panika v bloku na hlavním vlákně ukončí aplikaci. |
+| Plugin Tauri `dialog` (původní volba, opuštěná) | Oficiální, neblokující (zpětné volání). | Bez rodičovského okna otevřel panel jako sheet na skrytém okně; `app.show()` aplikaci „Accessory“ neaktivuje, takže panel nebyl vidět ani nepřijímal klávesnici. |
+| Vlastní `NSOpenPanel` v `awp-macos` | Plná kontrola. | Víc kódu a `unsafe`; `run_on_main_thread` + `runModal` riskuje zanoření do zamčené obsluhy událostí tao (reentrance). |
 | Jen přetažení souboru do okna | Bez dialogu. | Nepokryje menu; patří ke knihovně (#19). |
 
 **Výsledek krájení z menu při zavřeném okně (rozhodnutí uživatele 2026-12-16: varianta A):**
@@ -66,7 +67,7 @@ přesune do `awp-core` jako jedna funkce, kterou volá aplikace i `awp-probe`. N
 pozadí (to je macOS); vrací, co se uložilo:
 
 - vstup: úložiště, sestava (`Setup`), cesta k obrázku, mezera v mm;
-- postup: načíst obrázek (`load_image`, ověří formát podle obsahu) → zkopírovat originál do
+- postup: načíst obrázek (`decode_image`, ověří formát podle obsahu) → zkopírovat originál do
   knihovny → rozložení s mezerou → `continuous_area` všech členů → `default_crop` → `slice` →
   zapsat PNG do `rendered/<klíč>/<běh>-<index>.png` → uložit záznam sestavy do `state.json`;
 - výstup: id běhu (pro úklid), upozornění na nízké rozlišení (člen + název displeje
@@ -91,9 +92,11 @@ jako dnes (výchozí hodnota parametru se sjednotí na 15 mm).
 
 ### Aplikace: průběh krájení
 
-1. **Výběr** – z menu i z okna (příkaz `vybrat_obrazek`) stejná funkce: otevře panel pluginu
-   `dialog` s filtrem JPEG, PNG, WebP (`jpg`, `jpeg`, `png`, `webp`); panel je neblokující
-   (zpětné volání). Zrušení panelu nic nemění.
+1. **Výběr** – z menu i z okna (příkaz `vybrat_obrazek`) stejná funkce: aktivuje aplikaci
+   (`awp_macos::activate_app`, jinak by panel nepřijímal klávesnici) a ve vedlejším vlákně
+   otevře synchronní panel `rfd` s filtrem JPEG, PNG, WebP (`jpg`, `jpeg`, `png`, `webp`);
+   `rfd` ho spustí jako modální `NSOpenPanel` v hlavním vlákně přes GCD, obsluha událostí tao
+   (menu, okno) běží dál. Zrušení panelu nic nemění.
 2. **Příprava v hlavním vlákně** – přečte displeje a sestavu (`awp_macos::displays` potřebuje
    hlavní vlákno).
 3. **Krájení ve vedlejším vlákně** – volá sdílenou funkci z `awp-core`.
@@ -126,17 +129,25 @@ načíst až po události).
   nebo displeje po krájení nejde přečíst): výsledek je *hotovo* s problémem z `refresh`; okno
   ho ukáže jako chybu („Obrázek je nakrájený, ale pozadí nejde nastavit: …“) a z menu se otevře
   stejně jako u chyby. *(Volba návrhu: anti-cíl „uživatel neví, že se něco pokazilo“.)*
-- **Sestava se během krájení změnila:** výsledek nese název sestavy, pro kterou se krájelo.
-  Když už není aktuální, okno místo upozornění řekne „Obrázek je nakrájený pro sestavu …;
-  nastaví se, až ji znovu připojíte.“ a upozornění na nízké rozlišení se neukazují (týkají se
-  displejů, které nejsou vidět). Z menu se okno v tomto případě neotevírá. *(Volba návrhu.)*
+  Problém se převezme, jen když je po krájení připojená sestava, pro kterou se krájelo.
+  Obecný řádek u sestavy („Pozadí nejde nastavit: …“) okno v tom případě skryje, když nese
+  stejný problém jako výsledek krájení, aby nebyl v okně dvakrát; konkrétnější je řádek
+  z výsledku krájení. *(Rozhodnutí z review.)*
+- **Sestava se během krájení nebo po něm změnila:** výsledek nese název a stabilní klíč
+  (`setup_key`) sestavy, pro kterou se krájelo; pohled na sestavu pro okno nese klíč také.
+  Okno při každém vykreslení porovná klíč výsledku s aktuální sestavou (ne podle názvu, ten
+  může být u různých sestav stejný), takže výsledek nezastará po změně sestavy. Když se klíče
+  liší, okno místo upozornění řekne „Obrázek je nakrájený pro sestavu …; nastaví se, až ji
+  znovu připojíte.“ a upozornění na nízké rozlišení ani problém s pozadím se neukazují (týkají
+  se displejů, které nejsou vidět). Z menu se okno otevře podle sestavy připojené v okamžiku
+  dokončení: pro jinou sestavu se neotevírá. *(Volba návrhu, upřesněno v review.)*
 - Chyba se zapíše i na stderr (log), jako ostatní chyby aplikace.
 
 ### Chyby
 
 | Situace | Výsledek |
 |---|---|
-| Soubor nejde přečíst, nepodporovaný formát (např. HEIC), poškozený, příliš velký | chyba s textem z `load_image`; pozadí ani `state.json` se nemění |
+| Soubor nejde přečíst, nepodporovaný formát (např. HEIC), poškozený, příliš velký | chyba s textem z `decode_image` (nebo čtení souboru); pozadí ani `state.json` se nemění |
 | Zápis do knihovny, řezu nebo `state.json` selže (plný disk, práva) | chyba; zapsané řezy se smažou, pozadí se nemění |
 | Nečitelný `state.json` | chyba (krájení nic nepřepíše) |
 | Displeje nejde přečíst, sestava bez displejů | chyba |
@@ -157,9 +168,12 @@ načíst až po události).
 ## Rizika k ověření při implementaci
 
 - Aplikace běží jako „Accessory“ (bez Docku): panel otevřený z menu se musí objevit v popředí
-  a přijmout klávesnici. Když ne, před otevřením panelu aktivovat aplikaci.
-- Plugin `dialog` musí projít `cargo deny` (licence) a sestavením na Linuxu/Windows se aplikace
-  nesestavuje, takže nevadí.
+  a přijmout klávesnici. Při implementaci se ukázalo, že bez aktivace ne; proto se aplikace
+  aktivuje (`awp_macos::activate_app`) a panel je samostatný modální `rfd` (ne sheet pluginu
+  `dialog` na skrytém okně). Zbývá ručně ověřit, že se po panelu z menu vrátí fokus
+  předchozí aplikaci (`docs/testing-sestavy.md`).
+- `rfd` (bez výchozích funkcí, tedy bez xdg-portal/wayland) musí projít `cargo deny`
+  (licence); na Linuxu/Windows se aplikace nesestavuje, takže nevadí.
 
 ## Na stavitelovi
 
