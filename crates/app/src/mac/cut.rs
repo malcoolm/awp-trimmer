@@ -74,15 +74,23 @@ impl CutState {
         true
     }
 
-    /// Zrušený výběr: vrátí stav před `try_begin`.
+    /// Zrušený výběr: vrátí stav před `try_begin`; mimo `Busy` nedělá nic.
     pub fn cancel(&self) {
         let mut inner = self.lock();
-        inner.status = inner.previous.clone();
+        if inner.status == CutStatus::Busy {
+            inner.status = inner.previous.clone();
+        }
     }
 
-    /// Krájení skončilo: nastaví výsledný stav.
+    /// Krájení skončilo: nastaví výsledný stav. Smí se volat jen po úspěšném `try_begin`,
+    /// z vlákna, které krájení vlastní (stav je tedy `Busy`).
     pub fn finish(&self, status: CutStatus) {
-        self.lock().status = status;
+        let mut inner = self.lock();
+        debug_assert!(
+            inner.status == CutStatus::Busy,
+            "finish se volá jen po úspěšném try_begin"
+        );
+        inner.status = status;
     }
 
     /// Kopie aktuálního stavu.
@@ -163,12 +171,62 @@ mod tests {
         assert_eq!(state.get(), CutStatus::Busy);
     }
 
+    fn failed() -> CutStatus {
+        CutStatus::Failed("chyba".to_string())
+    }
+
     #[test]
     fn cancel_restores_previous_status() {
         let state = CutState::default();
-        state.finish(CutStatus::Failed("chyba".to_string()));
+        assert!(state.try_begin());
+        state.finish(failed());
         assert!(state.try_begin());
         state.cancel();
-        assert_eq!(state.get(), CutStatus::Failed("chyba".to_string()));
+        assert_eq!(state.get(), failed());
+    }
+
+    #[test]
+    fn cancel_outside_busy_changes_nothing() {
+        let state = CutState::default();
+        assert!(state.try_begin());
+        state.finish(done(true, &[], None));
+        state.cancel();
+        assert_eq!(state.get(), done(true, &[], None));
+    }
+
+    #[test]
+    fn repeated_cancel_does_not_restore_stale_status() {
+        let state = CutState::default();
+        assert!(state.try_begin());
+        state.finish(failed());
+        assert!(state.try_begin());
+        state.finish(done(true, &[], None));
+        state.cancel();
+        assert_eq!(state.get(), done(true, &[], None));
+    }
+
+    #[test]
+    fn cancel_from_idle_returns_to_idle() {
+        let state = CutState::default();
+        assert!(state.try_begin());
+        state.cancel();
+        assert_eq!(state.get(), CutStatus::Idle);
+    }
+
+    #[test]
+    fn begin_succeeds_again_after_finish_and_cancel() {
+        let state = CutState::default();
+        assert!(state.try_begin());
+        state.finish(failed());
+        assert!(state.try_begin());
+        state.cancel();
+        assert!(state.try_begin());
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "finish")]
+    fn finish_without_begin_panics_in_debug() {
+        CutState::default().finish(failed());
     }
 }
