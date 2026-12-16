@@ -142,6 +142,7 @@ Ověřeno: zatím neověřeno.
 | 16 | otevřu panel z menu, při otevřeném panelu změním sestavu (zavřu notebook) a vyberu obrázek | displeje se čtou až po výběru, takže se krájí pro novou sestavu B; okno bez upozornění, pozadí je nové | |
 | 17 | vyberu co největší obrázek (12000 px a víc) a hned po potvrzení výběru odpojím monitor, aby se změnila sestava | (závod, může vyjít až po několika pokusech) okno ukáže „Obrázek je nakrájený pro sestavu …; nastaví se, až ji znovu připojíte.“ a po opětovném připojení se pozadí nastaví | |
 | 18 | z vývojového stromu spustím `awp-probe slice <obrázek>` | pozadí se nastaví a v `library/` vznikne kopie obrázku | |
+| 19 | píšu v jiné aplikaci, okno AWP Trimmer je zavřené, z menu zvolím „Vybrat obrázek…“ a obrázek vyberu (bez upozornění), pak totéž a panel zruším | fokus se vrátí aplikaci, která byla v popředí předtím (psaní pokračuje v ní) | |
 
 Poznámka: stav „Obrázek je nakrájený, ale pozadí nejde nastavit: {problém}“ jde ručně
 vyvolat jen v krátkém okně mezi krájením a nastavením pozadí (smazání řezu, odpojení displeje
