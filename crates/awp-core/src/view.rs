@@ -32,6 +32,28 @@ pub struct SetupView {
     pub problem: Option<String>,
 }
 
+/// Stav krájení obrázku z menu, sdílený s uživatelským rozhraním.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum CutStatus {
+    /// Nic neběží a není co hlásit.
+    Idle,
+    /// Panel pro výběr obrázku je otevřený nebo krájení běží.
+    Busy,
+    /// Krájení skončilo uložením řezů.
+    Done {
+        /// Název sestavy, pro kterou se krájelo.
+        setup: String,
+        /// Zda je to právě připojená sestava.
+        current: bool,
+        /// Hotové texty upozornění (například nízké rozlišení).
+        warnings: Vec<String>,
+        /// Proč se pozadí nepodařilo nastavit.
+        problem: Option<String>,
+    },
+    /// Krájení selhalo; text je důvod.
+    Failed(String),
+}
+
 /// Název displeje pro zobrazení: oříznutý, prázdný se nahradí „Neznámý monitor“.
 pub(crate) fn display_name(name: &str) -> String {
     let name = name.trim();
