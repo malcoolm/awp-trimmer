@@ -27,7 +27,6 @@ pub struct AppStore(pub Option<Store>);
 /// Spustí aplikaci: bez ikony v Docku, s ikonou v liště; zavření okna ho jen skryje.
 pub fn run() {
     let builder = tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
         .manage(CutState::default())
         .invoke_handler(tauri::generate_handler![
             current::aktualni_sestava,

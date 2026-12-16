@@ -10,7 +10,6 @@ use awp_core::setup::{Setup, SetupId};
 use awp_core::view::{CutStatus, SetupView, setup_name};
 use awp_macos::MainThreadMarker;
 use tauri::{AppHandle, Emitter, Manager, State};
-use tauri_plugin_dialog::DialogExt;
 
 use super::AppStore;
 use super::current::CurrentSetup;
@@ -23,8 +22,12 @@ const PICK_LABEL: &str = "Vybrat obrázek…";
 const BUSY_LABEL: &str = "Krájím…";
 /// Událost pro okno po každé změně stavu krájení (bez dat; stav vrátí `stav_krajeni`).
 const CHANGED_EVENT: &str = "krajeni-zmeneno";
+/// Název filtru v panelu pro výběr souboru.
+const FILTER_NAME: &str = "Obrázky";
 /// Přípony obrázků v panelu pro výběr souboru.
 const IMAGE_EXTENSIONS: [&str; 4] = ["jpg", "jpeg", "png", "webp"];
+/// Chyba, když panel pro výběr obrázku nejde otevřít.
+const PANEL_FAILED: &str = "panel pro výběr obrázku nejde otevřít";
 /// Chyba, když adresář úložiště nejde zjistit.
 const NO_STORE: &str = "úložiště aplikace nejde najít";
 
@@ -155,37 +158,50 @@ pub fn stav_krajeni(state: State<CutState>) -> CutStatus {
 
 /// Otevře panel pro výběr obrázku a vybraný obrázek nakrájí pro aktuální sestavu (ve
 /// vedlejším vlákně). Během panelu a krájení je stav `Busy`; další volání nic neudělá.
-/// `from_menu`: po skončení s chybou nebo upozorněním se otevře okno.
+/// `from_menu`: po skončení s chybou nebo upozorněním se otevře okno. Volá se v hlavním
+/// vlákně (událost menu, synchronní příkaz).
 pub fn pick_and_cut(app: &AppHandle, from_menu: bool) {
     if !app.state::<CutState>().try_begin() {
         return;
     }
     changed(app);
-    // Aplikace běží jako „Accessory“ (bez Docku); panel z menu musí být v popředí.
-    if let Err(e) = app.show() {
-        eprintln!("aktivace aplikace selhala: {e}");
+    // Aplikace běží jako „Accessory“ (bez Docku) a po kliknutí do menu v liště není aktivní;
+    // bez aktivace by panel nepřijímal klávesnici.
+    match MainThreadMarker::new() {
+        Some(mtm) => awp_macos::activate_app(mtm),
+        None => eprintln!("výběr obrázku nepřišel v hlavním vlákně, aplikace se neaktivuje"),
     }
+    // Panel je samostatný modální (`runModal`, bez sheetu na skrytém okně). Synchronní
+    // `rfd::FileDialog` z vedlejšího vlákna ho spustí v hlavním vlákně přes GCD, tedy mimo
+    // obsluhu událostí tao; ta tak během panelu běží dál a nic se nezanoří do zamčené obsluhy.
     let handle = app.clone();
-    app.dialog()
-        .file()
-        .add_filter("Obrázky", &IMAGE_EXTENSIONS)
-        .pick_file(move |file| {
+    let spawned = std::thread::Builder::new()
+        .name("vyber-obrazku".to_string())
+        .spawn(move || {
+            let picked = catch_unwind(|| {
+                rfd::FileDialog::new()
+                    .add_filter(FILTER_NAME, &IMAGE_EXTENSIONS)
+                    .pick_file()
+            });
             // Od potvrzení výběru musí každá cesta skončit `finish`, jinak by položka menu
             // zůstala „Krájím…“.
-            let Some(file) = file else {
-                handle.state::<CutState>().cancel();
-                changed(&handle);
-                return;
-            };
-            match file.into_path() {
-                Ok(path) => prepare(&handle, path, from_menu),
-                Err(e) => finish(
+            match picked {
+                Ok(Some(path)) => prepare(&handle, path, from_menu),
+                Ok(None) => {
+                    handle.state::<CutState>().cancel();
+                    changed(&handle);
+                }
+                Err(_) => finish(
                     &handle,
-                    CutStatus::Failed(format!("cestu k obrázku nejde zjistit: {e}")),
+                    CutStatus::Failed(PANEL_FAILED.to_string()),
                     from_menu,
                 ),
             }
         });
+    if let Err(e) = spawned {
+        let status = CutStatus::Failed(format!("{PANEL_FAILED}: {e}"));
+        finish(app, status, from_menu);
+    }
 }
 
 /// V hlavním vlákně přečte displeje a sestavu a spustí krájení ve vedlejším vlákně.
@@ -193,17 +209,13 @@ fn prepare(app: &AppHandle, path: PathBuf, from_menu: bool) {
     let handle = app.clone();
     let result = app.run_on_main_thread(move || {
         let mtm = MainThreadMarker::new().expect("run_on_main_thread běží v hlavním vlákně");
-        let displays = match awp_macos::displays(mtm) {
-            Ok(displays) => displays,
+        match awp_macos::displays(mtm) {
+            Ok(displays) => spawn_cut(&handle, Setup::from_displays(&displays), path, from_menu),
             Err(e) => {
                 let status = CutStatus::Failed(format!("displeje nejde přečíst: {e}"));
-                return finish(&handle, status, from_menu);
+                finish(&handle, status, from_menu);
             }
-        };
-        if handle.state::<AppStore>().0.is_none() {
-            return finish(&handle, CutStatus::Failed(NO_STORE.to_string()), from_menu);
         }
-        spawn_cut(&handle, Setup::from_displays(&displays), path, from_menu);
     });
     if let Err(e) = result {
         let status = CutStatus::Failed(format!("krájení nejde naplánovat: {e}"));
@@ -287,8 +299,9 @@ fn finish(app: &AppHandle, status: CutStatus, from_menu: bool) {
 
 /// Obnoví položku menu podle stavu krájení a oznámí změnu oknu.
 fn changed(app: &AppHandle) {
-    app.state::<TrayMenu>()
-        .show_cut(&app.state::<CutState>().get());
+    if let Some(tray) = app.try_state::<TrayMenu>() {
+        tray.show_cut(&app.state::<CutState>().get());
+    }
     if let Err(e) = app.emit(CHANGED_EVENT, ()) {
         eprintln!("oznámení změny krájení selhalo: {e}");
     }

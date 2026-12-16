@@ -2,6 +2,8 @@
 //! Na jiných OS je crate prázdná.
 
 #[cfg(target_os = "macos")]
+mod activate;
+#[cfg(target_os = "macos")]
 mod displays;
 #[cfg(target_os = "macos")]
 mod error;
@@ -14,6 +16,8 @@ mod paths;
 #[cfg(target_os = "macos")]
 mod wallpaper;
 
+#[cfg(target_os = "macos")]
+pub use activate::activate_app;
 #[cfg(target_os = "macos")]
 pub use displays::displays;
 #[cfg(target_os = "macos")]

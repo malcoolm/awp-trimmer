@@ -18,7 +18,9 @@ custom-protocol = ["tauri/custom-protocol"]
 # --workspace` na Linuxu a Windows bez Tauri a jeho systémových knihoven).
 [target.'cfg(target_os = "macos")'.dependencies]
 tauri = { version = "2.13", features = ["tray-icon", "image-png"] }
-tauri-plugin-dialog = "2"
+# Panel pro výběr obrázku (`NSOpenPanel`); výchozí funkce rfd (xdg-portal, wayland) jsou
+# jen pro Linux.
+rfd = { version = "0.18", default-features = false }
 awp-core = { path = "../awp-core" }
 awp-macos = { path = "../awp-macos" }
 
