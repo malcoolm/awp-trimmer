@@ -115,7 +115,8 @@ Příprava: aplikace z `cargo xtask dist` (zip rozbalený a povolený). Úloži�
 `~/Library/Application Support/awp-trimmer` (podadresáře `library/`, `rendered/`, soubor
 `state.json`) nemažte, přejmenujte ho na `awp-trimmer.bak` (aplikace předtím neběží), aby
 aktuální sestava A neměla řezy; po ověření aplikaci ukončete, nové úložiště smažte a `.bak`
-vraťte. Sestava A je aktuální sestava, sestava B je ta po zavření notebooku (nebo odpojení
+vraťte. Potřeba jsou aspoň dva displeje (kvůli mezeře 15 mm), ideálně sestava autora 2× 24" +
+notebook. Sestava A je aktuální sestava, sestava B je ta po zavření notebooku (nebo odpojení
 monitoru). K dispozici: velký obrázek (aspoň ~6000 px na šířku, ideálně 12000 px a víc pro
 bod 13), po jednom JPEG, PNG a WebP, malý obrázek (např. 800×600), soubor HEIC a textový
 soubor přejmenovaný na `.jpg`.
@@ -136,7 +137,7 @@ Ověřeno: zatím neověřeno.
 | 11 | totéž z menu | položka v menu je po zrušení zase aktivní „Vybrat obrázek…“ a okno se neotevře | |
 | 12 | je v popředí jiná aplikace a v menu zvolím „Vybrat obrázek…“ | panel je navrchu před ostatními okny, je klíčové okno (titulek je aktivní) a psaní cesty nebo ⌘⇧G funguje (kurzor je v poli); aplikace se aktivuje (vpředu je panel, ne původní aplikace) | |
 | 13 | je panel otevřený (z menu i z okna) a rozbalím menu v liště | menu reaguje, položka je neaktivní „Krájím…“, druhý klik na ni nic neotevře; i tlačítko v otevřeném okně je neaktivní „Krájím…“ | |
-| 14 | po nakrájení zavřu a otevřu notebook (sestavy A a B mají obě řezy z aplikace, každá jiný obrázek) | po každé změně se pozadí přepne na řezy aktuální sestavy; totéž při odpojení a připojení monitoru | |
+| 14 | nejdřív v sestavě A nakrájím jeden obrázek, pak zavřu notebook (sestava B) a v ní nakrájím jiný obrázek, nakonec notebook otevřu a znovu zavřu | po každé změně se pozadí přepne na řezy aktuální sestavy; totéž při odpojení a připojení monitoru | |
 | 15 | smažu původní obrázek z disku a podívám se do `library/` | kopie obrázku v `library/` existuje a po změně sestavy a návratu se řezy znovu nastaví | |
 | 16 | otevřu panel z menu, při otevřeném panelu změním sestavu (zavřu notebook) a vyberu obrázek | displeje se čtou až po výběru, takže se krájí pro novou sestavu B; okno bez upozornění, pozadí je nové | |
 | 17 | vyberu co největší obrázek (12000 px a víc) a hned po potvrzení výběru odpojím monitor, aby se změnila sestava | (závod, může vyjít až po několika pokusech) okno ukáže „Obrázek je nakrájený pro sestavu …; nastaví se, až ji znovu připojíte.“ a po opětovném připojení se pozadí nastaví | |
