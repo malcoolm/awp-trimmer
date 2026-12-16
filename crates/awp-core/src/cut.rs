@@ -43,6 +43,10 @@ pub enum CutError {
     Store(#[from] StoreError),
     #[error("sestava nemá žádný displej")]
     NoDisplays,
+    #[error("displej řezu nenalezen v sestavě")]
+    MissingDisplay,
+    #[error("systémové hodiny ukazují čas před rokem 1970")]
+    Clock,
 }
 
 /// Nakrájí obrázek `image` pro `setup` s mezerou `gap_mm`. Vše, co může selhat, proběhne
@@ -54,8 +58,23 @@ pub fn cut_for_setup(
     image: &Path,
     gap_mm: f64,
 ) -> Result<CutResult, CutError> {
+    let run = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| CutError::Clock)?
+        .as_millis();
+    cut_at(store, setup, image, gap_mm, run)
+}
+
+/// `cut_for_setup` s daným během (testy tak můžou předem obsadit cílové soubory).
+fn cut_at(
+    store: &Store,
+    setup: &Setup,
+    image: &Path,
+    gap_mm: f64,
+    run: u128,
+) -> Result<CutResult, CutError> {
     let bytes = std::fs::read(image).map_err(SliceError::Read)?;
-    let loaded = decode_image(bytes.clone())?;
+    let loaded = decode_image(&bytes)?;
     let mut state = store.load()?;
     let layout = derive_layout(setup, gap_mm, &BTreeMap::new());
     let members: BTreeSet<_> = setup.displays.iter().map(|d| d.member.clone()).collect();
@@ -84,9 +103,6 @@ pub fn cut_for_setup(
 
     let library_file = library::import(store, &bytes, loaded.kind)?;
     let id = setup.id();
-    let run = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis());
     // Indexy displejů hledat před prvním zápisem.
     let mut targets = Vec::new();
     for s in slice(&loaded.pixels, setup, &layout, &members, area, crop) {
@@ -94,7 +110,7 @@ pub fn cut_for_setup(
             .displays
             .iter()
             .position(|d| d.member == s.member)
-            .ok_or(CutError::NoDisplays)?;
+            .ok_or(CutError::MissingDisplay)?;
         targets.push((s, index));
     }
     store.ensure_setup_dir(&id)?;
@@ -160,6 +176,18 @@ mod tests {
         std::fs::read_dir(dir).map_or(0, |d| d.count())
     }
 
+    /// Názvy souborů `*.png` v adresáři, seřazené.
+    fn pngs_in(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.path().extension().is_some_and(|x| x == "png") && e.path().is_file())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
     fn setup_dir(store: &Store, setup: &Setup) -> PathBuf {
         store
             .root()
@@ -222,6 +250,7 @@ mod tests {
         let err = cut_for_setup(&store, &two_dells(), &img, DEFAULT_GAP_MM).unwrap_err();
         assert!(matches!(err, CutError::Store(StoreError::Parse(_))));
         assert_eq!(files_in(&store.root().join("rendered")), 0);
+        assert_eq!(files_in(&store.root().join("library")), 0);
         assert_eq!(
             std::fs::read_to_string(store.root().join("state.json")).unwrap(),
             "{ rozbité"
@@ -232,12 +261,49 @@ mod tests {
     fn failed_save_removes_slices() {
         let tmp = tempfile::tempdir().unwrap();
         let store = Store::new(tmp.path().join("store"));
-        std::fs::create_dir_all(store.root().join("state.json.tmp")).unwrap();
         let setup = two_dells();
         let img = image_file(tmp.path(), "a.png", 400, 100);
+        let first = cut_for_setup(&store, &setup, &img, DEFAULT_GAP_MM).unwrap();
+        let before = std::fs::read(store.root().join("state.json")).unwrap();
+        let first_files = pngs_in(&setup_dir(&store, &setup));
+        assert_eq!(first_files.len(), 2);
+        std::fs::create_dir(store.root().join("state.json.tmp")).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(5));
         let err = cut_for_setup(&store, &setup, &img, DEFAULT_GAP_MM).unwrap_err();
         assert!(matches!(err, CutError::Store(_)));
-        assert_eq!(files_in(&setup_dir(&store, &setup)), 0);
+        assert_eq!(
+            std::fs::read(store.root().join("state.json")).unwrap(),
+            before
+        );
+        assert_eq!(pngs_in(&setup_dir(&store, &setup)), first_files);
+        assert!(first.run > 0);
+    }
+
+    #[test]
+    fn failed_slice_write_removes_written_slices() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::new(tmp.path().join("store"));
+        let setup = two_dells();
+        let img = image_file(tmp.path(), "a.png", 400, 100);
+        cut_for_setup(&store, &setup, &img, DEFAULT_GAP_MM).unwrap();
+        let before = std::fs::read(store.root().join("state.json")).unwrap();
+        let first_files = pngs_in(&setup_dir(&store, &setup));
+        // Cíl druhého řezu je obsazený adresářem, takže zápis selže.
+        let run = 42;
+        let blocked = store.absolute(&Store::slice_file(&setup.id(), run, 1));
+        std::fs::create_dir_all(&blocked).unwrap();
+        let err = cut_at(&store, &setup, &img, DEFAULT_GAP_MM, run).unwrap_err();
+        assert!(matches!(err, CutError::Image(_)));
+        assert!(
+            !store
+                .absolute(&Store::slice_file(&setup.id(), run, 0))
+                .exists()
+        );
+        assert_eq!(
+            std::fs::read(store.root().join("state.json")).unwrap(),
+            before
+        );
+        assert_eq!(pngs_in(&setup_dir(&store, &setup)), first_files);
     }
 
     #[test]
@@ -250,7 +316,15 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(5));
         let second = cut_for_setup(&store, &setup, &img, DEFAULT_GAP_MM).unwrap();
         assert!(second.run > first.run);
-        assert_eq!(files_in(&store.root().join("library")), 1);
+        let library = store.root().join("library");
+        let entries: Vec<_> = std::fs::read_dir(&library)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(entries.len(), 1);
+        let state = store.load().unwrap();
+        let image = state.find(&setup.id()).unwrap().image.clone().unwrap();
+        assert_eq!(image, format!("library/{}", entries[0]));
     }
 
     #[test]
@@ -267,6 +341,24 @@ mod tests {
         names.sort();
         assert_eq!(names, ["Displej 1", "Displej 2"]);
         assert!(result.low_resolution.iter().all(|w| w.magnification > 1.0));
+    }
+
+    #[test]
+    fn blank_display_name_is_unknown_monitor() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::new(tmp.path().join("store"));
+        let mut a = dell(1, DELL_L, 0.0, 0.0);
+        a.name = "  ".into();
+        let setup = Setup::from_displays(&[a, dell(2, DELL_R, 1920.0, 0.0)]);
+        let img = image_file(tmp.path(), "a.png", 100, 50);
+        let result = cut_for_setup(&store, &setup, &img, DEFAULT_GAP_MM).unwrap();
+        let mut names: Vec<_> = result
+            .low_resolution
+            .iter()
+            .map(|w| w.name.as_str())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["Displej 2", "Neznámý monitor"]);
     }
 
     #[test]

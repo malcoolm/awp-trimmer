@@ -76,12 +76,12 @@ impl ImageKind {
 /// (poškozený EXIF se přeskočí) a vrátí RGB (průhlednost složená na černou) s barevným
 /// profilem. Originál se jen čte.
 pub fn load_image(path: &Path) -> Result<LoadedImage, SliceError> {
-    decode_image(std::fs::read(path)?)
+    decode_image(&std::fs::read(path)?)
 }
 
 /// Totéž jako `load_image`, ale z už načtených bajtů souboru.
-pub fn decode_image(bytes: Vec<u8>) -> Result<LoadedImage, SliceError> {
-    let (format, kind) = match image::guess_format(&bytes) {
+pub fn decode_image(bytes: &[u8]) -> Result<LoadedImage, SliceError> {
+    let (format, kind) = match image::guess_format(bytes) {
         Ok(ImageFormat::Jpeg) => (ImageFormat::Jpeg, ImageKind::Jpeg),
         Ok(ImageFormat::Png) => (ImageFormat::Png, ImageKind::Png),
         Ok(ImageFormat::WebP) => (ImageFormat::WebP, ImageKind::WebP),
@@ -385,15 +385,15 @@ mod tests {
     fn decode_image_reports_kind() {
         let img = pattern(4, 3);
         assert_eq!(
-            decode_image(png_bytes(&img, None)).unwrap().kind,
+            decode_image(&png_bytes(&img, None)).unwrap().kind,
             ImageKind::Png
         );
         assert_eq!(
-            decode_image(jpeg_bytes(&img)).unwrap().kind,
+            decode_image(&jpeg_bytes(&img)).unwrap().kind,
             ImageKind::Jpeg
         );
         assert_eq!(
-            decode_image(webp_bytes(&img)).unwrap().kind,
+            decode_image(&webp_bytes(&img)).unwrap().kind,
             ImageKind::WebP
         );
     }
