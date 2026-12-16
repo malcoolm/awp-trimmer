@@ -15,13 +15,19 @@ const LIBRARY_DIR: &str = "library";
 pub fn import(store: &Store, bytes: &[u8], kind: ImageKind) -> Result<String, StoreError> {
     let relative = format!("{LIBRARY_DIR}/{:016x}.{}", fnv1a64(bytes), kind.extension());
     let path = store.absolute(&relative);
+    // Soubor pojmenovaný obsahem se bere za shodný, když sedí délka. Kolizi 64bitového
+    // hashe u dvou různých obrázků stejné délky přijímáme jako zanedbatelné riziko.
     match std::fs::metadata(&path) {
-        Ok(_) => return Ok(relative),
+        Ok(meta) if meta.len() == bytes.len() as u64 => return Ok(relative),
+        // Jiná délka: soubor je poškozený (např. přerušený zápis), přepíšeme ho.
+        Ok(_) => {}
         Err(e) if e.kind() == ErrorKind::NotFound => {}
         Err(e) => return Err(io_error(path, &e)),
     }
     let dir = store.absolute(LIBRARY_DIR);
     std::fs::create_dir_all(&dir).map_err(|e| io_error(dir, &e))?;
+    // Dočasný název je pro stejný obsah vždy stejný; souběžný import téhož obrázku
+    // vylučuje to, že se v aplikaci krájí vždy jen jeden obrázek najednou.
     let tmp = path.with_extension("tmp");
     let result = write_synced(&tmp, bytes)
         .map_err(|e| io_error(tmp.clone(), &e))
@@ -103,6 +109,34 @@ mod tests {
         let store = Store::new(dir.path().to_path_buf());
         import(&store, b"jedna", ImageKind::Png).unwrap();
         import(&store, b"jedna", ImageKind::Png).unwrap();
+        assert!(tmp_files(&dir.path().join("library")).is_empty());
+    }
+
+    #[test]
+    fn wrong_length_copy_is_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let rel = import(&store, b"cely obsah", ImageKind::Png).unwrap();
+        std::fs::write(store.absolute(&rel), b"cely").unwrap();
+        assert_eq!(import(&store, b"cely obsah", ImageKind::Png).unwrap(), rel);
+        assert_eq!(std::fs::read(store.absolute(&rel)).unwrap(), b"cely obsah");
+        assert!(tmp_files(&dir.path().join("library")).is_empty());
+    }
+
+    #[test]
+    fn failed_import_removes_tmp_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let rel = import(&store, b"obsah", ImageKind::Png).unwrap();
+        // Poškozená kopie (jiná délka) se přepisuje, ale cíl přejmenování je adresář.
+        let target = store.absolute(&rel);
+        std::fs::remove_file(&target).unwrap();
+        std::fs::create_dir(&target).unwrap();
+        std::fs::write(target.join("x"), b"x").unwrap();
+        assert!(matches!(
+            import(&store, b"obsah", ImageKind::Png),
+            Err(StoreError::Io { .. })
+        ));
         assert!(tmp_files(&dir.path().join("library")).is_empty());
     }
 }

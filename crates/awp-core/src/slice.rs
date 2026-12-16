@@ -353,6 +353,32 @@ mod tests {
         out
     }
 
+    fn jpeg_bytes(img: &RgbImage) -> Vec<u8> {
+        let mut out = Vec::new();
+        JpegEncoder::new_with_quality(&mut out, 100)
+            .write_image(
+                img.as_raw(),
+                img.width(),
+                img.height(),
+                ExtendedColorType::Rgb8,
+            )
+            .unwrap();
+        out
+    }
+
+    fn webp_bytes(img: &RgbImage) -> Vec<u8> {
+        let mut out = Vec::new();
+        WebPEncoder::new_lossless(&mut out)
+            .write_image(
+                img.as_raw(),
+                img.width(),
+                img.height(),
+                ExtendedColorType::Rgb8,
+            )
+            .unwrap();
+        out
+    }
+
     fn pixels(path: &Path) -> RgbImage {
         load_image(path).unwrap().pixels
     }
@@ -368,16 +394,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let img = pattern(4, 3);
         let png = write(dir.path(), "a.png", &png_bytes(&img, None));
-        let mut jpeg = Vec::new();
-        JpegEncoder::new_with_quality(&mut jpeg, 100)
-            .write_image(img.as_raw(), 4, 3, ExtendedColorType::Rgb8)
-            .unwrap();
-        let jpeg = write(dir.path(), "a.jpg", &jpeg);
-        let mut webp = Vec::new();
-        WebPEncoder::new_lossless(&mut webp)
-            .write_image(img.as_raw(), 4, 3, ExtendedColorType::Rgb8)
-            .unwrap();
-        let webp = write(dir.path(), "a.webp", &webp);
+        let jpeg = write(dir.path(), "a.jpg", &jpeg_bytes(&img));
+        let webp = write(dir.path(), "a.webp", &webp_bytes(&img));
 
         assert_eq!(pixels(&png), img);
         assert_eq!(pixels(&webp), img);
@@ -387,18 +405,18 @@ mod tests {
     #[test]
     fn decode_image_reports_kind() {
         let img = pattern(4, 3);
-        let png = png_bytes(&img, None);
-        assert_eq!(decode_image(png).unwrap().kind, ImageKind::Png);
-        let mut jpeg = Vec::new();
-        JpegEncoder::new_with_quality(&mut jpeg, 90)
-            .write_image(img.as_raw(), 4, 3, ExtendedColorType::Rgb8)
-            .unwrap();
-        assert_eq!(decode_image(jpeg).unwrap().kind, ImageKind::Jpeg);
-        let mut webp = Vec::new();
-        WebPEncoder::new_lossless(&mut webp)
-            .write_image(img.as_raw(), 4, 3, ExtendedColorType::Rgb8)
-            .unwrap();
-        assert_eq!(decode_image(webp).unwrap().kind, ImageKind::WebP);
+        assert_eq!(
+            decode_image(png_bytes(&img, None)).unwrap().kind,
+            ImageKind::Png
+        );
+        assert_eq!(
+            decode_image(jpeg_bytes(&img)).unwrap().kind,
+            ImageKind::Jpeg
+        );
+        assert_eq!(
+            decode_image(webp_bytes(&img)).unwrap().kind,
+            ImageKind::WebP
+        );
     }
 
     #[test]

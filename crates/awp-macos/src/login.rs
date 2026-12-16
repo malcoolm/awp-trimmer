@@ -31,10 +31,7 @@ pub enum LoginUnavailable {
 /// Zda jde spouštění po přihlášení nastavit pro binárku `exe`: musí ležet
 /// v `<název>.app/Contents/MacOS/` a nesmí být přemístěná Gatekeeperem. Nevolá systém.
 pub fn login_availability(exe: &Path) -> Result<(), LoginUnavailable> {
-    if exe
-        .components()
-        .any(|c| c.as_os_str() == "AppTranslocation")
-    {
+    if exe.components().any(|c| c.as_os_str() == "AppTranslocation") {
         return Err(LoginUnavailable::Translocated);
     }
     let macos = exe.parent();

@@ -401,16 +401,33 @@ mod tests {
     #[test]
     fn state_without_image_loads() {
         let dir = tempfile::tempdir().unwrap();
+        let setup = fixtures::verified_setup();
+        let id_json = serde_json::to_string(&setup.id()).unwrap();
+        // Tvar `state.json`, jak ho ukládaly verze bez pole `image`.
+        let legacy = format!(
+            r#"{{"version": 1, "setups": [{{"id": {id_json}, "slices": [
+                {{"member": {member}, "file": "rendered/k/1-0.png",
+                  "pixel_size": {{"width": 10, "height": 20}}}}]}}]}}"#,
+            member = serde_json::to_string(&setup.displays[0].member).unwrap(),
+        );
+        std::fs::write(dir.path().join("state.json"), legacy).unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let loaded = store.load().unwrap();
+        let found = loaded.find(&setup.id()).expect("sestava se načte");
+        assert_eq!(found.image, None);
+        assert_eq!(found.slices.len(), 1);
+    }
+
+    #[test]
+    fn none_image_is_not_serialized() {
+        let dir = tempfile::tempdir().unwrap();
         let mut state = State::default();
         state.record(stored(1));
         let store = Store::new(dir.path().to_path_buf());
         store.save(&state).unwrap();
         let text = std::fs::read_to_string(dir.path().join("state.json")).unwrap();
         assert!(!text.contains("image"), "{text}");
-        // Záznam z dřívější verze aplikace pole `image` nemá.
-        let loaded = store.load().unwrap();
-        assert_eq!(loaded.setups[0].image, None);
-        assert_eq!(loaded, state);
+        assert_eq!(store.load().unwrap(), state);
     }
 
     #[test]
