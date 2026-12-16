@@ -237,6 +237,7 @@ mod tests {
         state.record(StoredSetup {
             id: setup.id(),
             slices,
+            image: None,
         });
         store.save(&state).unwrap();
         store

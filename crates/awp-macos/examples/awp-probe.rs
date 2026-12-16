@@ -216,6 +216,7 @@ mod probe {
         state.record(awp_core::store::StoredSetup {
             id: id.clone(),
             slices: stored,
+            image: None,
         });
         if let Err(e) = store.save(&state) {
             for (_, p) in &written {

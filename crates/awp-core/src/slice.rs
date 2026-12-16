@@ -49,15 +49,42 @@ const MAX_DECODED_BYTES: u64 = 3 << 30;
 pub struct LoadedImage {
     pub pixels: RgbImage,
     pub icc_profile: Option<Vec<u8>>,
+    /// Formát originálu (podle obsahu).
+    pub kind: ImageKind,
+}
+
+/// Podporovaný formát zdrojového obrázku.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageKind {
+    Jpeg,
+    Png,
+    WebP,
+}
+
+impl ImageKind {
+    /// Přípona souboru bez tečky.
+    pub fn extension(self) -> &'static str {
+        match self {
+            ImageKind::Jpeg => "jpg",
+            ImageKind::Png => "png",
+            ImageKind::WebP => "webp",
+        }
+    }
 }
 
 /// Načte obrázek JPEG, PNG nebo WebP podle obsahu (ne přípony), použije orientaci z EXIF
 /// (poškozený EXIF se přeskočí) a vrátí RGB (průhlednost složená na černou) s barevným
 /// profilem. Originál se jen čte.
 pub fn load_image(path: &Path) -> Result<LoadedImage, SliceError> {
-    let bytes = std::fs::read(path)?;
-    let format = match image::guess_format(&bytes) {
-        Ok(f @ (ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::WebP)) => f,
+    decode_image(std::fs::read(path)?)
+}
+
+/// Totéž jako `load_image`, ale z už načtených bajtů souboru.
+pub fn decode_image(bytes: Vec<u8>) -> Result<LoadedImage, SliceError> {
+    let (format, kind) = match image::guess_format(&bytes) {
+        Ok(ImageFormat::Jpeg) => (ImageFormat::Jpeg, ImageKind::Jpeg),
+        Ok(ImageFormat::Png) => (ImageFormat::Png, ImageKind::Png),
+        Ok(ImageFormat::WebP) => (ImageFormat::WebP, ImageKind::WebP),
         _ => return Err(SliceError::UnsupportedFormat),
     };
     let reader = ImageReader::with_format(Cursor::new(bytes), format);
@@ -88,6 +115,7 @@ pub fn load_image(path: &Path) -> Result<LoadedImage, SliceError> {
     Ok(LoadedImage {
         pixels,
         icc_profile,
+        kind,
     })
 }
 
@@ -354,6 +382,30 @@ mod tests {
         assert_eq!(pixels(&png), img);
         assert_eq!(pixels(&webp), img);
         assert_eq!(pixels(&jpeg).dimensions(), (4, 3));
+    }
+
+    #[test]
+    fn decode_image_reports_kind() {
+        let img = pattern(4, 3);
+        let png = png_bytes(&img, None);
+        assert_eq!(decode_image(png).unwrap().kind, ImageKind::Png);
+        let mut jpeg = Vec::new();
+        JpegEncoder::new_with_quality(&mut jpeg, 90)
+            .write_image(img.as_raw(), 4, 3, ExtendedColorType::Rgb8)
+            .unwrap();
+        assert_eq!(decode_image(jpeg).unwrap().kind, ImageKind::Jpeg);
+        let mut webp = Vec::new();
+        WebPEncoder::new_lossless(&mut webp)
+            .write_image(img.as_raw(), 4, 3, ExtendedColorType::Rgb8)
+            .unwrap();
+        assert_eq!(decode_image(webp).unwrap().kind, ImageKind::WebP);
+    }
+
+    #[test]
+    fn image_kind_extensions() {
+        assert_eq!(ImageKind::Jpeg.extension(), "jpg");
+        assert_eq!(ImageKind::Png.extension(), "png");
+        assert_eq!(ImageKind::WebP.extension(), "webp");
     }
 
     #[test]

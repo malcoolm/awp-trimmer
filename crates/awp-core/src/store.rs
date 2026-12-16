@@ -28,6 +28,10 @@ pub struct StoredSlice {
 pub struct StoredSetup {
     pub id: SetupId,
     pub slices: Vec<StoredSlice>,
+    /// Kopie zdrojového obrázku v knihovně (cesta relativní k úložišti); chybí u sestav
+    /// nastavených mimo aplikaci.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
 }
 
 /// Obsah `state.json`.
@@ -85,7 +89,7 @@ pub enum StoreError {
 }
 
 /// FNV-1a, 64 bitů.
-fn fnv1a64(bytes: &[u8]) -> u64 {
+pub(crate) fn fnv1a64(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf29ce484222325, |hash, b| {
         (hash ^ u64::from(*b)).wrapping_mul(0x100000001b3)
     })
@@ -261,14 +265,14 @@ fn is_plain_relative(file: &str) -> bool {
 }
 
 /// Zapíše soubor a před návratem ho synchronizuje na disk.
-fn write_synced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_synced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let mut file = std::fs::File::create(path)?;
     file.write_all(bytes)?;
     file.sync_all()
 }
 
-fn io_error(path: PathBuf, e: &std::io::Error) -> StoreError {
+pub(crate) fn io_error(path: PathBuf, e: &std::io::Error) -> StoreError {
     StoreError::Io {
         path,
         message: e.to_string(),
@@ -299,6 +303,7 @@ mod tests {
                     },
                 })
                 .collect(),
+            image: None,
         }
     }
 
@@ -394,6 +399,33 @@ mod tests {
     }
 
     #[test]
+    fn state_without_image_loads() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut state = State::default();
+        state.record(stored(1));
+        let store = Store::new(dir.path().to_path_buf());
+        store.save(&state).unwrap();
+        let text = std::fs::read_to_string(dir.path().join("state.json")).unwrap();
+        assert!(!text.contains("image"), "{text}");
+        // Záznam z dřívější verze aplikace pole `image` nemá.
+        let loaded = store.load().unwrap();
+        assert_eq!(loaded.setups[0].image, None);
+        assert_eq!(loaded, state);
+    }
+
+    #[test]
+    fn image_is_stored_and_loaded() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut state = State::default();
+        let mut setup = stored(1);
+        setup.image = Some("library/0123456789abcdef.png".to_string());
+        state.record(setup);
+        let store = Store::new(dir.path().to_path_buf());
+        store.save(&state).unwrap();
+        assert_eq!(store.load().unwrap(), state);
+    }
+
+    #[test]
     fn unknown_version_is_error() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
@@ -423,6 +455,7 @@ mod tests {
                     }
                 })
                 .collect(),
+            image: None,
         }
     }
 
