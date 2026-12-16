@@ -178,6 +178,10 @@ pub fn pick_and_cut(app: &AppHandle, from_menu: bool) {
     let spawned = std::thread::Builder::new()
         .name("vyber-obrazku".to_string())
         .spawn(move || {
+            // `catch_unwind` zachytí jen paniku v tomto vlákně (např. rfd odmítne prostředí bez
+            // běžící aplikace). Panika v bloku, který rfd spustí v hlavním vlákně (třeba
+            // `URL().unwrap()` při čtení výsledku), projde přes `extern "C"` volání GCD
+            // a ukončí aplikaci; tu zachytit nejde.
             let picked = catch_unwind(|| {
                 rfd::FileDialog::new()
                     .add_filter(FILTER_NAME, &IMAGE_EXTENSIONS)
