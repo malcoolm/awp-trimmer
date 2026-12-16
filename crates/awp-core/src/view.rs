@@ -54,6 +54,51 @@ pub enum CutStatus {
     Failed(String),
 }
 
+/// Jedno hlášení o výsledku krájení pro okno: text a zda jde o chybu (jinak nápovědu).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CutNotice {
+    pub text: String,
+    pub error: bool,
+}
+
+impl CutNotice {
+    fn error(text: String) -> Self {
+        Self { text, error: true }
+    }
+
+    fn hint(text: String) -> Self {
+        Self { text, error: false }
+    }
+}
+
+impl CutStatus {
+    /// Co se má v okně zobrazit pod tlačítkem: chyba, nebo upozornění (v pořadí zobrazení).
+    pub fn notices(&self) -> Vec<CutNotice> {
+        match self {
+            Self::Idle | Self::Busy => Vec::new(),
+            Self::Failed(reason) => {
+                vec![CutNotice::error(format!(
+                    "Obrázek nejde nakrájet: {reason}"
+                ))]
+            }
+            Self::Done {
+                problem: Some(problem),
+                ..
+            } => vec![CutNotice::error(format!(
+                "Obrázek je nakrájený, ale pozadí nejde nastavit: {problem}"
+            ))],
+            Self::Done {
+                setup,
+                current: false,
+                ..
+            } => vec![CutNotice::hint(format!(
+                "Obrázek je nakrájený pro sestavu {setup}; nastaví se, až ji znovu připojíte."
+            ))],
+            Self::Done { warnings, .. } => warnings.iter().cloned().map(CutNotice::hint).collect(),
+        }
+    }
+}
+
 /// Název displeje pro zobrazení: oříznutý, prázdný se nahradí „Neznámý monitor“.
 pub(crate) fn display_name(name: &str) -> String {
     let name = name.trim();
@@ -118,6 +163,57 @@ mod tests {
     use super::*;
     use crate::display::Display;
     use crate::fixtures::{DELL_L, DELL_R, dell, notebook, verified_displays, verified_setup};
+
+    fn done(current: bool, problem: Option<&str>) -> CutStatus {
+        CutStatus::Done {
+            setup: "DELL".into(),
+            current,
+            warnings: vec!["Malé rozlišení".into(), "Druhé".into()],
+            problem: problem.map(String::from),
+        }
+    }
+
+    #[test]
+    fn notices_idle_and_busy_are_empty() {
+        assert!(CutStatus::Idle.notices().is_empty());
+        assert!(CutStatus::Busy.notices().is_empty());
+    }
+
+    #[test]
+    fn notices_failed_is_error() {
+        assert_eq!(
+            CutStatus::Failed("x".into()).notices(),
+            vec![CutNotice::error("Obrázek nejde nakrájet: x".into())]
+        );
+    }
+
+    #[test]
+    fn notices_problem_wins_over_other_setup() {
+        assert_eq!(
+            done(false, Some("p")).notices(),
+            vec![CutNotice::error(
+                "Obrázek je nakrájený, ale pozadí nejde nastavit: p".into()
+            )]
+        );
+    }
+
+    #[test]
+    fn notices_other_setup_is_hint() {
+        assert_eq!(
+            done(false, None).notices(),
+            vec![CutNotice::hint(
+                "Obrázek je nakrájený pro sestavu DELL; nastaví se, až ji znovu připojíte.".into()
+            )]
+        );
+    }
+
+    #[test]
+    fn notices_current_lists_warnings() {
+        let n = done(true, None).notices();
+        assert_eq!(n.len(), 2);
+        assert!(n.iter().all(|x| !x.error));
+        assert_eq!(n[0].text, "Malé rozlišení");
+    }
 
     fn named(mut d: Display, name: &str) -> Display {
         d.name = name.to_string();

@@ -1,6 +1,7 @@
-//! Kořenová komponenta: název sestavy, u neznámé sestavy nápověda, a tabulka displejů.
+//! Kořenová komponenta: název sestavy, tlačítko pro krájení obrázku s výsledkem,
+//! u neznámé sestavy nápověda, a tabulka displejů.
 
-use awp_core::view::{DisplayView, SetupView};
+use awp_core::view::{CutStatus, DisplayView, SetupView};
 use leptos::prelude::*;
 
 use crate::tauri;
@@ -9,6 +10,8 @@ use crate::tauri;
 pub fn App() -> impl IntoView {
     let sestava = LocalResource::new(tauri::aktualni_sestava);
     tauri::on_setup_changed(move || sestava.refetch());
+    let krajeni = LocalResource::new(tauri::stav_krajeni);
+    tauri::on_cut_changed(move || krajeni.refetch());
 
     view! {
         <Transition fallback=|| view! { <p>"Načítám…"</p> }>
@@ -16,7 +19,7 @@ pub fn App() -> impl IntoView {
                 sestava
                     .get()
                     .map(|vysledek| match vysledek {
-                        Ok(sestava) => view! { <Sestava sestava /> }.into_any(),
+                        Ok(sestava) => view! { <Sestava sestava krajeni /> }.into_any(),
                         Err(text) => view! { <p class="chyba">{text}</p> }.into_any(),
                     })
             }}
@@ -25,7 +28,7 @@ pub fn App() -> impl IntoView {
 }
 
 #[component]
-fn Sestava(sestava: SetupView) -> impl IntoView {
+fn Sestava(sestava: SetupView, krajeni: LocalResource<Result<CutStatus, String>>) -> impl IntoView {
     view! {
         <h1>{sestava.name}</h1>
         {sestava
@@ -37,13 +40,11 @@ fn Sestava(sestava: SetupView) -> impl IntoView {
             .then(|| {
                 view! {
                     <p class="napoveda">
-                        "Pro tuto sestavu zatím nejsou řezy. Nakrájej obrázek příkazem "
-                        <code>
-                            "cargo run -p awp-macos --release --example awp-probe -- slice <obrázek>"
-                        </code> "."
+                        "Pro tuto sestavu zatím nejsou řezy. Vyberte obrázek."
                     </p>
                 }
             })}
+        <Krajeni krajeni />
         <table>
             <thead>
                 <tr>
@@ -58,6 +59,42 @@ fn Sestava(sestava: SetupView) -> impl IntoView {
                 {sestava.displays.into_iter().map(|d| view! { <Radek displej=d /> }).collect_view()}
             </tbody>
         </table>
+    }
+}
+
+/// Tlačítko pro výběr obrázku a pod ním výsledek posledního krájení.
+#[component]
+fn Krajeni(krajeni: LocalResource<Result<CutStatus, String>>) -> impl IntoView {
+    let stav = move || krajeni.get();
+    let zaneprazdneno = move || matches!(stav(), Some(Ok(CutStatus::Busy)));
+    let vybrat = move |_| {
+        wasm_bindgen_futures::spawn_local(async move {
+            if let Err(text) = tauri::vybrat_obrazek().await {
+                leptos::logging::error!("výběr obrázku selhal: {text}");
+            }
+        });
+    };
+    view! {
+        <p>
+            <button on:click=vybrat disabled=zaneprazdneno>
+                {move || if zaneprazdneno() { "Krájím…" } else { "Vybrat obrázek…" }}
+            </button>
+        </p>
+        {move || match stav() {
+            Some(Ok(stav)) => {
+                stav
+                    .notices()
+                    .into_iter()
+                    .map(|n| {
+                        let trida = if n.error { "chyba" } else { "napoveda" };
+                        view! { <p class=trida>{n.text}</p> }
+                    })
+                    .collect_view()
+                    .into_any()
+            }
+            Some(Err(text)) => view! { <p class="chyba">{text}</p> }.into_any(),
+            None => ().into_any(),
+        }}
     }
 }
 
