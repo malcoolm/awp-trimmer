@@ -2,5 +2,5 @@
 # (připomínka na začátku sprintu v docs/proces.md).
 [toolchain]
 channel = "1.100.1"
-components = ["clippy", "rustfmt"]
+components = ["clippy", "rustfmt", "rust-analyzer"]
 targets = ["wasm32-unknown-unknown", "aarch64-apple-darwin"]
