@@ -72,14 +72,9 @@ impl ImageKind {
     }
 }
 
-/// Načte obrázek JPEG, PNG nebo WebP podle obsahu (ne přípony), použije orientaci z EXIF
-/// (poškozený EXIF se přeskočí) a vrátí RGB (průhlednost složená na černou) s barevným
-/// profilem. Originál se jen čte.
-pub fn load_image(path: &Path) -> Result<LoadedImage, SliceError> {
-    decode_image(&std::fs::read(path)?)
-}
-
-/// Totéž jako `load_image`, ale z už načtených bajtů souboru.
+/// Dekóduje obrázek JPEG, PNG nebo WebP z načtených bajtů souboru podle obsahu (ne přípony),
+/// použije orientaci z EXIF (poškozený EXIF se přeskočí) a vrátí RGB (průhlednost složená na
+/// černou) s barevným profilem.
 pub fn decode_image(bytes: &[u8]) -> Result<LoadedImage, SliceError> {
     let (format, kind) = match image::guess_format(bytes) {
         Ok(ImageFormat::Jpeg) => (ImageFormat::Jpeg, ImageKind::Jpeg),
@@ -331,6 +326,11 @@ mod tests {
 
     use super::*;
     use crate::fixtures::{pattern, png_bytes};
+
+    /// Přečte soubor a dekóduje ho přes `decode_image`.
+    fn load_image(path: &Path) -> Result<LoadedImage, SliceError> {
+        decode_image(&std::fs::read(path)?)
+    }
 
     fn jpeg_bytes(img: &RgbImage) -> Vec<u8> {
         let mut out = Vec::new();
