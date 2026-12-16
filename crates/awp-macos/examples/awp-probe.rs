@@ -160,8 +160,8 @@ mod probe {
             let name = &d.display.name;
             let mirrors: Vec<u32> = displays
                 .iter()
-                .filter(|d| d.mirror_of == Some(a.system_id))
-                .map(|d| d.system_id)
+                .filter(|other| other.mirror_of == Some(a.system_id))
+                .map(|other| other.system_id)
                 .collect();
             out.push(serde_json::json!({
                 "system_id": a.system_id,
