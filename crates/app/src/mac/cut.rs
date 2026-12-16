@@ -195,7 +195,7 @@ mod tests {
     }
 
     #[test]
-    fn repeated_cancel_does_not_restore_stale_status() {
+    fn cancel_after_finish_does_not_restore_previous() {
         let state = CutState::default();
         assert!(state.try_begin());
         state.finish(failed());
@@ -203,6 +203,18 @@ mod tests {
         state.finish(done(true, &[], None));
         state.cancel();
         assert_eq!(state.get(), done(true, &[], None));
+    }
+
+    #[test]
+    fn repeated_cancel_keeps_status_from_first() {
+        let state = CutState::default();
+        assert!(state.try_begin());
+        state.finish(failed());
+        assert!(state.try_begin());
+        state.cancel();
+        assert_eq!(state.get(), failed());
+        state.cancel();
+        assert_eq!(state.get(), failed());
     }
 
     #[test]
