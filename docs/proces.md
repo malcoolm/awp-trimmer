@@ -104,6 +104,9 @@ ještě nevyšlo.
    „Vydání“ znovu spustí všechny kontroly (Ubuntu, macOS, Windows), sestaví zip a vytvoří
    GitHub Release; tag musí být anotovaný, mít neprázdný text a odpovídat verzi.
    Zkontrolovat Release (zip, poznámky) a zip stáhnout.
+   Když kontrola pro macOS skončí zrušením s hlášením „The job was not acquired by Runner“,
+   GitHub neměl volný runner (macOS arm64 mívá omezenou kapacitu), nejde o chybu v kódu:
+   po čase ji spustit znovu (`gh run rerun <id> --failed`) a tag vytvořit až po zelené.
 4. Krátké ohlédnutí: co nestihneme se vrací do backlogu (stav **Připraveno**), co se naučilo
    se zapíše sem do procesu.
 5. Komentář v uzavřených uživatelských hlášeních: ve které verzi je změna.
