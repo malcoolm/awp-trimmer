@@ -68,11 +68,6 @@ fn Krajeni(krajeni: LocalResource<Result<CutStatus, String>>) -> impl IntoView {
     let stav = move || krajeni.get();
     let zaneprazdneno = move || matches!(stav(), Some(Ok(CutStatus::Busy)));
     let selhani = RwSignal::new(None::<String>);
-    // Nový stav krájení nahrazuje dřívější chybu příkazu.
-    Effect::new(move |_| {
-        krajeni.track();
-        selhani.set(None);
-    });
     let vybrat = move |_| {
         selhani.set(None);
         wasm_bindgen_futures::spawn_local(async move {
