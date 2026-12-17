@@ -137,6 +137,8 @@ pub struct Synced {
     /// Vypsaný řádek chyby (`None`, když se žádná chyba nevypsala); slouží k naplnění paměti
     /// chyb přepnutí plochy, aby se stejná chyba nevypsala znovu.
     pub failure: Option<String>,
+    /// Přečtená sestava; `None`, když displeje nejde přečíst.
+    pub setup: Option<Setup>,
 }
 
 /// Přečte sestavu, nastaví její uložené řezy a vrátí pohled pro UI (s `known`).
@@ -150,6 +152,7 @@ pub fn sync(mtm: MainThreadMarker, store: Option<&Store>) -> Synced {
             return Synced {
                 view: Err(text),
                 failure: Some(line),
+                setup: None,
             };
         }
     };
@@ -168,6 +171,7 @@ pub fn sync(mtm: MainThreadMarker, store: Option<&Store>) -> Synced {
     Synced {
         view: Ok(view),
         failure,
+        setup: Some(setup),
     }
 }
 

@@ -10,6 +10,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use super::AppStore;
 use super::current::CurrentSetup;
+use super::cut::recut_if_needed;
 use super::settle::Settle;
 use super::space::SpaceLog;
 use super::sync::{reapply, sync};
@@ -96,9 +97,10 @@ pub(super) fn seed_space_log(failure: Option<String>) {
 }
 
 /// Přečte sestavu, nastaví její uložené řezy, uloží ji do stavu, obnoví menu a oznámí změnu
-/// oknu.
+/// oknu. Když se od krájení změnilo sousedství nebo rozlišení, sestavu znovu nakrájí.
 pub(super) fn refresh(app: &AppHandle, mtm: MainThreadMarker) {
     let synced = sync(mtm, app.state::<AppStore>().0.as_ref());
+    let setup = synced.setup;
     seed_space_log(synced.failure);
     let current = synced.view;
     app.state::<TrayMenu>().show(&current);
@@ -108,5 +110,10 @@ pub(super) fn refresh(app: &AppHandle, mtm: MainThreadMarker) {
         .unwrap_or_else(PoisonError::into_inner) = current;
     if let Err(e) = app.emit("sestava-zmenena", ()) {
         eprintln!("oznámení změny sestavy selhalo: {e}");
+    }
+    // Po krájení volá `refresh` i `complete`, ještě ve stavu `Busy`; znovunakrájení se tak
+    // nespustí samo znovu.
+    if let Some(setup) = &setup {
+        recut_if_needed(app, setup);
     }
 }

@@ -56,6 +56,10 @@ pub fn run() {
             app.manage(AppStore(store));
             app.manage(CurrentSetup(Mutex::new(current)));
             app.manage(tray);
+            // Displeje se mohly přerovnat nebo změnit rozlišení, když aplikace neběžela.
+            if let Some(setup) = &synced.setup {
+                cut::recut_if_needed(app.handle(), setup);
+            }
             Ok(())
         })
         .on_window_event(|window, event| {

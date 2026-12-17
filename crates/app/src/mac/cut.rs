@@ -5,9 +5,11 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
-use awp_core::cut::{CutResult, DEFAULT_GAP_MM, cut_for_setup};
+use awp_core::cut::{
+    CutError, CutResult, DEFAULT_GAP_MM, RecutReason, cut_for_setup, recut, recut_reason,
+};
 use awp_core::setup::Setup;
-use awp_core::store::setup_key;
+use awp_core::store::{Store, setup_key};
 use awp_core::view::{CutStatus, SetupView, setup_name};
 use awp_macos::MainThreadMarker;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -220,7 +222,12 @@ fn prepare(app: &AppHandle, path: PathBuf, from_menu: bool) {
     let result = app.run_on_main_thread(move || {
         let mtm = MainThreadMarker::new().expect("run_on_main_thread běží v hlavním vlákně");
         match awp_macos::displays(mtm) {
-            Ok(displays) => spawn_cut(&handle, Setup::from_displays(&displays), path, from_menu),
+            Ok(displays) => {
+                let job = move |store: &Store, setup: &Setup| {
+                    cut_for_setup(store, setup, &path, DEFAULT_GAP_MM)
+                };
+                spawn_cut(&handle, Setup::from_displays(&displays), job, from_menu);
+            }
             Err(e) => {
                 let status = CutStatus::Failed(format!("displeje nejde přečíst: {e}"));
                 finish(&handle, status, from_menu);
@@ -233,17 +240,55 @@ fn prepare(app: &AppHandle, path: PathBuf, from_menu: bool) {
     }
 }
 
-/// Nakrájí obrázek ve vedlejším vlákně a výsledek předá do hlavního vlákna.
-fn spawn_cut(app: &AppHandle, setup: Setup, path: PathBuf, from_menu: bool) {
+/// Řádek logu pro automatické znovunakrájení sestavy `setup_name`.
+fn recut_line(setup_name: &str, reason: RecutReason) -> String {
+    let what = match reason {
+        RecutReason::Layout => "změnilo se sousedství displejů",
+        RecutReason::Resolution => "změnilo se rozlišení",
+    };
+    format!("sestava {setup_name}: {what}, obrázek se znovu nakrájí")
+}
+
+/// Znovu nakrájí obrázek sestavy `setup` z kopie v knihovně, když se od krájení změnilo
+/// sousedství, velikosti nebo rozlišení displejů (`recut_reason`). Krájí stejnou cestou jako
+/// krájení z okna, okno se samo neotevře. Když krájení už běží, nic neudělá; po další změně
+/// sestavy se vyhodnotí znovu. Volá se v hlavním vlákně (start, `refresh`).
+pub fn recut_if_needed(app: &AppHandle, setup: &Setup) {
+    let Some(store) = &app.state::<AppStore>().0 else {
+        return;
+    };
+    let reason = match recut_reason(store, setup) {
+        Ok(Some(reason)) => reason,
+        Ok(None) => return,
+        Err(e) => {
+            eprintln!("nejde zjistit, zda sestavu znovu nakrájet: {e}");
+            return;
+        }
+    };
+    if !app.state::<CutState>().try_begin() {
+        eprintln!("krájení už běží, znovunakrájení se přeskočí");
+        return;
+    }
+    eprintln!("{}", recut_line(&setup_name(setup), reason));
+    changed(app);
+    let job = |store: &Store, setup: &Setup| recut(store, setup, None, DEFAULT_GAP_MM);
+    spawn_cut(app, setup.clone(), job, false);
+}
+
+/// Spustí krájení `job` ve vedlejším vlákně a výsledek předá do hlavního vlákna.
+fn spawn_cut(
+    app: &AppHandle,
+    setup: Setup,
+    job: impl FnOnce(&Store, &Setup) -> Result<CutResult, CutError> + Send + 'static,
+    from_menu: bool,
+) {
     let handle = app.clone();
     let spawned = std::thread::Builder::new()
         .name("krajeni".to_string())
         .spawn(move || {
             let result = match &handle.state::<AppStore>().0 {
                 // Panika při krájení (třeba v dekodéru obrázku) nesmí nechat stav `Busy`.
-                Some(store) => match catch_unwind(AssertUnwindSafe(|| {
-                    cut_for_setup(store, &setup, &path, DEFAULT_GAP_MM)
-                })) {
+                Some(store) => match catch_unwind(AssertUnwindSafe(|| job(store, &setup))) {
                     Ok(result) => result.map_err(|e| e.to_string()),
                     Err(_) => Err("krájení skončilo nečekanou chybou".to_string()),
                 },
@@ -375,6 +420,18 @@ mod tests {
             known: true,
             problem: problem.map(str::to_string),
         })
+    }
+
+    #[test]
+    fn recut_log_line_names_reason() {
+        assert_eq!(
+            recut_line("DELL", RecutReason::Layout),
+            "sestava DELL: změnilo se sousedství displejů, obrázek se znovu nakrájí"
+        );
+        assert_eq!(
+            recut_line("DELL", RecutReason::Resolution),
+            "sestava DELL: změnilo se rozlišení, obrázek se znovu nakrájí"
+        );
     }
 
     #[test]
