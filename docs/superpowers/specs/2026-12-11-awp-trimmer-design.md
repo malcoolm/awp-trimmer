@@ -139,8 +139,17 @@ ji aplikace odvodí z rozlišení a typické hustoty a uživatel ji může oprav
 - **Fyzické rozložení („virtuální stůl“ v mm)**: systémové uspořádání je v bodech a u
   displejů s různou hustotou neodpovídá fyzické realitě. Aplikace proto z něj odvodí
   výchozí fyzické rozložení: zachová, kdo s kým sousedí a jak jsou zarovnané, ale velikosti
-  bere v mm. Uživatel ho v editoru může doladit tažením displejů a nastavit mezery mezi
-  displeji (rámečky) v mm.
+  bere v mm, mezi sousedy výchozí mezera 15 mm.
+- **Rozmístění sestavy** = polohy svítících ploch displejů v mm; ukládá se u sestavy
+  s uloženým sousedstvím, ze kterého vzniklo, a krájí se podle něj. **Rozhodnutí uživatele
+  (2026-12-17):** zadává se třemi způsoby – tažením displejů v okně (standardní postup, #28),
+  doladěním od oka podle zkušebního obrazce na monitorech (#30) a přesnými čísly v mm
+  (expertní volba, #29). Rámečky se ukládají u monitoru (platí v každé sestavě, kde monitor
+  je) a slouží k výchozímu rozmístění nové sestavy a v režimu A; krájení je nepotřebuje.
+- Když se změní sousedství (i když aplikace neběžela), rozmístění se odvodí znovu a obrázek
+  se sám znovu nakrájí z kopie v knihovně; po změně rozlišení nebo měřítka platí rozmístění
+  dál a obrázek se sám znovu nakrájí v novém rozlišení. Detail:
+  `2026-12-17-rozmisteni-displeju-design.md`.
 - Každý displej v sestavě má režim **souvislý obrázek** nebo **vlastní pozadí**.
 - Sestava se ukládá s rozložením, režimy, přiřazeným obrázkem a výřezy.
 
@@ -200,8 +209,9 @@ ji aplikace odvodí z rozlišení a typické hustoty a uživatel ji může oprav
 - `~/Library/Application Support/awp-trimmer/`:
   - `library/` – kopie originálů (pojmenované obsahovým hashem, duplicity se nepřidají)
     a náhledy,
-  - `state.json` – knihovna (metadata), sestavy, výřezy, nastavení; zápis atomicky
-    (dočasný soubor + přejmenování),
+  - `state.json` – knihovna (metadata), sestavy s rozmístěním, výřezy, nastavení; zápis
+    atomicky (dočasný soubor + přejmenování) a jen přes jednoho zapisovatele
+    (`Store::update`: načti–uprav–ulož pod zámkem), aby se souběžné zápisy neztratily,
   - `rendered/` – výsledné řezy.
 - Formáty vstupu: JPEG, PNG, WebP. HEIC později (nepodporuje ho Rust knihovna `image`).
 - Smazání obrázku z knihovny smaže jeho kopii a výřezy; pokud je použitý v aktuální
@@ -225,7 +235,7 @@ z knihovny, Spouštět po přihlášení (zaškrtávací), Ukončit.
 │ └───┘ └───┘   │  │        └──────────┘                   │  │
 │               │  └───────────────────────────────────────┘  │
 │               │  Displej: notebook  ◉ souvislý ○ vlastní    │
-│               │  Mezery: 12 mm  ·  Úhlopříčka: 24"          │
+│               │  Rozmístění: tažením · obrazec · v mm       │
 └───────────────┴─────────────────────────────────────────────┘
 ```
 
@@ -233,6 +243,8 @@ z knihovny, Spouštět po přihlášení (zaškrtávací), Ukončit.
 - Editor: virtuální stůl v reálných proporcích, obrázek pod displeji, posun tažením a zoom
   kolečkem/gestem, displeje jdou přetáhnout (doladění fyzického rozložení), mimo displeje
   ztlumený obrázek. Výběr displeje ukáže jeho volby.
+- **Rozmístění** displejů: tažení v okně (#28), doladění zkušebním obrazcem přes celé
+  displeje (#30) a přesná čísla v mm včetně rámečků monitoru (#29); detail v jejich návrzích.
 - **Použít** vyrenderuje a nastaví pozadí.
 - **Vizuální styl** (barvy, typografie, světlý/tmavý režim, animace) schvaluje autor nad
   mockupy. Plán má před implementací editoru a knihovny kontrolní bod „schválení mockupů“;

@@ -150,3 +150,21 @@ vyvolat jen v krátkém okně mezi krájením a nastavením pozadí (smazání �
 při nastavování), proto je ručně neověřitelný. Pokrývají ho testy v `crates/app/src/mac/cut.rs`
 (`done_carries_problem_of_current_setup`, `done_when_displays_unreadable_reports_problem`,
 `opens_window_on_problem`) a chybu nastavení pozadí v `awp-macos`/`awp-core`.
+
+## Rozmístění displejů (story #18)
+
+Příprava: aplikace 0.4.0 s nakrájenou sestavou autora (2× 24" + notebook), pak aplikace
+z `cargo xtask dist` z `main` po story #18. Úložiště `~/Library/Application Support/awp-trimmer`
+nechte, bod 1 ověřuje přechod ze 0.4.0. Log aplikace: spustit
+`AWP Trimmer.app/Contents/MacOS/awp-trimmer` z Terminálu. Kritérium „změna rozmístění se
+projeví“ ověří okno pro rozestavení (#28).
+
+| # | Když … | pak … | Výsledek |
+|---|---|---|---|
+| 1 | spustím novou verzi nad úložištěm z 0.4.0 | každá známá sestava má pozadí, v logu není „obrázek se znovu nakrájí“ a `state.json` se načetl (žádná chyba v okně) | |
+| 2 | v nové verzi nakrájím obrázek | záznam sestavy v `state.json` má pole `layout` (polohy displejů v mm a sousedství) | |
+| 3 | v Nastavení → Monitory změním rozlišení jednoho Dellu | po ustálení log „změnilo se rozlišení, obrázek se znovu nakrájí“, okno krátce ukazuje „Krájím…“, pak je pozadí nastavené bez problému; `layout` v `state.json` je beze změny | |
+| 4 | při běžící aplikaci přesunu v Nastavení → Monitory notebook zpod Dellů vedle Dellů a pak zpátky | po každém přesunu log „změnilo se sousedství displejů, obrázek se znovu nakrájí“ a nové pozadí; krájení proběhne jen jednou na přesun | |
+| 5 | totéž přerovnání udělám při ukončené aplikaci a aplikaci spustím | po spuštění se obrázek znovu nakrájí a pozadí sedí | |
+| 6 | zavřu notebook (sestava jen s Delly) a otevřu ho zpět | každá sestava má své pozadí a svůj `layout`; po návratu se nic znovu nekrájí | |
+| 7 | smažu původní soubor obrázku a zopakuji bod 3 | znovunakrájení funguje z kopie v `library/` | |
