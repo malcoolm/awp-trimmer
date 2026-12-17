@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::adjacency::adjacencies;
+use crate::arrange::{normalized, overlaps};
 use crate::crop::{continuous_area, default_crop, low_resolution};
 use crate::display::PixelSize;
 use crate::layout::{LayoutOutcome, PhysicalLayout, StoredLayout, layout_for};
@@ -68,7 +69,7 @@ pub fn cut_for_setup(
 }
 
 /// Znovu nakrájí obrázek sestavy z kopie v knihovně. S `Some` krájí podle zadaného
-/// rozmístění a uloží ho, s `None` podle uloženého (`layout_for`). Sestava bez kopie
+/// rozmístění (posunutého do počátku) a uloží ho, s `None` podle uloženého (`layout_for`). Sestava bez kopie
 /// v knihovně (neznámá, nakrájená mimo aplikaci, nebo se smazanou kopií) je
 /// `CutError::NoImage`. Zápis je vše, nebo nic jako
 /// u `cut_for_setup`.
@@ -81,6 +82,7 @@ pub fn recut(
     if let Some(layout) = &layout {
         validate_layout(setup, layout)?;
     }
+    let layout = layout.as_ref().map(normalized);
     // Jeden snímek stavu pro kopii obrázku i uložené rozmístění.
     let state = store.load()?;
     let image = state
@@ -173,8 +175,8 @@ struct Source<'a> {
     library_file: Option<String>,
 }
 
-/// Zadané rozmístění musí mít stejné členy ve stejném pořadí jako sestava a konečné
-/// rozměry s kladnou šířkou i výškou.
+/// Zadané rozmístění musí mít stejné členy ve stejném pořadí jako sestava, konečné rozměry
+/// s kladnou šířkou i výškou a displeje se nesmí překrývat.
 fn validate_layout(setup: &Setup, layout: &PhysicalLayout) -> Result<(), CutError> {
     let valid = setup.displays.len() == layout.displays.len()
         && setup.displays.iter().zip(&layout.displays).all(|(d, l)| {
@@ -187,7 +189,7 @@ fn validate_layout(setup: &Setup, layout: &PhysicalLayout) -> Result<(), CutErro
                 && r.width > 0.0
                 && r.height > 0.0
         });
-    if valid {
+    if valid && overlaps(layout).is_empty() {
         Ok(())
     } else {
         Err(CutError::InvalidLayout)
@@ -700,6 +702,38 @@ mod tests {
             before
         );
         assert_eq!(pngs_in(&setup_dir(&store, &setup)), files);
+    }
+
+    #[test]
+    fn recut_rejects_overlapping_layout() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = cut_two_dells(tmp.path());
+        let before = std::fs::read(store.root().join("state.json")).unwrap();
+        let mut overlapping = moved_layout(&two_dells());
+        overlapping.displays[1].rect.x = overlapping.displays[0].rect.x + 10.0;
+        let err = recut(&store, &two_dells(), Some(overlapping), DEFAULT_GAP_MM).unwrap_err();
+        assert!(matches!(err, CutError::InvalidLayout), "{err}");
+        assert_eq!(
+            std::fs::read(store.root().join("state.json")).unwrap(),
+            before
+        );
+    }
+
+    #[test]
+    fn recut_stores_normalized_layout() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = cut_two_dells(tmp.path());
+        let moved = moved_layout(&two_dells());
+        let mut shifted = moved.clone();
+        for d in &mut shifted.displays {
+            d.rect.x -= 30.0;
+            d.rect.y -= 20.0;
+        }
+        recut(&store, &two_dells(), Some(shifted), DEFAULT_GAP_MM).unwrap();
+        let stored = record_of(&store, &two_dells()).layout.unwrap().layout;
+        assert_eq!(stored, crate::arrange::normalized(&moved));
+        assert!(stored.displays.iter().any(|d| d.rect.x == 0.0));
+        assert!(stored.displays.iter().any(|d| d.rect.y == 0.0));
     }
 
     #[test]
