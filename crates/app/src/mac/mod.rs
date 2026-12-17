@@ -1,6 +1,7 @@
 //! Aplikace v liště (Tauri): stav aktuální sestavy, ikona s menu, okno, hlídání změn
 //! a krájení obrázku.
 
+pub mod arrange;
 pub mod current;
 pub mod cut;
 pub mod login;
@@ -29,6 +30,9 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .manage(CutState::default())
         .invoke_handler(tauri::generate_handler![
+            arrange::nahled_obrazku,
+            arrange::pouzit_rozmisteni,
+            arrange::rozmisteni_sestavy,
             current::aktualni_sestava,
             cut::vybrat_obrazek,
             cut::stav_krajeni

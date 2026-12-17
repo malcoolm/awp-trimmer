@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
 use awp_core::cut::{CutResult, DEFAULT_GAP_MM, RecutReason, cut_for_setup, recut, recut_reason};
+use awp_core::layout::PhysicalLayout;
 use awp_core::setup::Setup;
 use awp_core::store::{Store, setup_key};
 use awp_core::view::{CutStatus, SetupView, setup_name};
@@ -30,7 +31,9 @@ const IMAGE_EXTENSIONS: [&str; 4] = ["jpg", "jpeg", "png", "webp"];
 /// Chyba, když panel pro výběr obrázku nejde otevřít.
 const PANEL_FAILED: &str = "panel pro výběr obrázku nejde otevřít";
 /// Chyba, když adresář úložiště nejde zjistit.
-const NO_STORE: &str = "úložiště aplikace nejde najít";
+pub const NO_STORE: &str = "úložiště aplikace nejde najít";
+/// Chyba, když se krájí jiný obrázek.
+const BUSY: &str = "krájení už běží";
 
 /// Upozornění na nízké rozlišení: obrázek se pro displej zvětší `magnification`×.
 pub fn warning_text(name: &str, magnification: f64) -> String {
@@ -251,6 +254,20 @@ fn prepare(app: &AppHandle, path: PathBuf, from_menu: bool) {
         let status = CutStatus::Failed(format!("krájení nejde naplánovat: {e}"));
         finish(app, status, from_menu);
     }
+}
+
+/// Nakrájí obrázek sestavy podle rozmístění z okna a rozmístění uloží (ve vedlejším
+/// vlákně). Během jiného krájení vrátí chybu a nic neudělá.
+pub fn start_recut(app: &AppHandle, setup: Setup, layout: PhysicalLayout) -> Result<(), String> {
+    if !app.state::<CutState>().try_begin() {
+        return Err(BUSY.to_string());
+    }
+    changed(app);
+    let job = move |store: &Store, setup: &Setup| {
+        recut(store, setup, Some(layout), DEFAULT_GAP_MM).map_err(|e| e.to_string())
+    };
+    spawn_cut(app, setup, job, false, CutStatus::Failed);
+    Ok(())
 }
 
 /// Řádek logu pro automatické znovunakrájení sestavy `setup_name`.
