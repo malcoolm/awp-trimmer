@@ -9,7 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::adjacency::adjacencies;
 use crate::crop::{continuous_area, default_crop, low_resolution};
 use crate::display::PixelSize;
-use crate::layout::{PhysicalLayout, StoredLayout, layout_for};
+use crate::layout::{LayoutOutcome, PhysicalLayout, StoredLayout, layout_for};
 use crate::library;
 use crate::setup::{Setup, SetupId, SetupMember};
 use crate::slice::{SliceError, decode_image, save_png, slice};
@@ -94,6 +94,36 @@ pub fn recut(
         library_file: Some(image),
     };
     cut_with(store, setup, source, layout, default_gap_mm, now_run()?)
+}
+
+/// Proč je potřeba sestavu znovu nakrájet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecutReason {
+    /// Změnilo se sousedství nebo velikosti displejů; rozmístění se odvodí znovu.
+    Layout,
+    /// Řezy nesedí rozlišením displejů (změna rozlišení nebo měřítka); rozmístění platí.
+    Resolution,
+}
+
+/// Zda je potřeba známou sestavu znovu nakrájet z kopie v knihovně (spec 7.3): sestava bez
+/// záznamu nebo bez kopie obrázku nikdy; uložené rozmístění, které už neplatí (`layout_for`
+/// jiné než `Reused`), je `Layout`; řez, který nesedí rozlišením displeje, je `Resolution`.
+/// Jiné chyby přiřazení řezů hlásí nastavení pozadí, ne tato funkce.
+pub fn recut_reason(store: &Store, setup: &Setup) -> Result<Option<RecutReason>, StoreError> {
+    let state = store.load()?;
+    let Some(stored) = state.find(&setup.id()).filter(|s| s.image.is_some()) else {
+        return Ok(None);
+    };
+    if let Some(layout) = &stored.layout {
+        let (_, outcome) = layout_for(setup, Some(layout), DEFAULT_GAP_MM, &BTreeMap::new());
+        if outcome != LayoutOutcome::Reused {
+            return Ok(Some(RecutReason::Layout));
+        }
+    }
+    match store.assignments(setup, stored) {
+        Err(StoreError::SizeMismatch { .. }) => Ok(Some(RecutReason::Resolution)),
+        _ => Ok(None),
+    }
 }
 
 /// Běh krájení: ms od epochy.
@@ -258,6 +288,7 @@ fn remove_all(paths: &[PathBuf]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::display::Display;
     use crate::fixtures::*;
     use crate::layout::derive_layout;
 
@@ -667,6 +698,111 @@ mod tests {
         cut_for_setup(&store, &setup, &img, DEFAULT_GAP_MM).unwrap();
         recut(&store, &setup, None, DEFAULT_GAP_MM).unwrap();
         assert_eq!(record_of(&store, &setup).slices.len(), 1);
+    }
+
+    /// Dva Delly vedle sebe s jiným nativním rozlišením (stejná sestava, stejné mm).
+    fn two_dells_hidpi() -> Setup {
+        let hidpi = |mut d: Display| {
+            d.pixel_size = PixelSize {
+                width: 2560,
+                height: 1440,
+            };
+            d
+        };
+        Setup::from_displays(&[
+            hidpi(dell(1, DELL_L, 0.0, 0.0)),
+            hidpi(dell(2, DELL_R, 1920.0, 0.0)),
+        ])
+    }
+
+    /// Zapíše záznam sestavy `setup` upravený funkcí `f` (po krájení).
+    fn edit_record(store: &Store, setup: &Setup, f: impl FnOnce(&mut StoredSetup)) {
+        store
+            .update(|s| f(s.setups.iter_mut().find(|r| r.id == setup.id()).unwrap()))
+            .unwrap();
+    }
+
+    /// Store s nakrájenou sestavou `two_dells`.
+    fn cut_two_dells(tmp: &Path) -> Store {
+        let store = Store::new(tmp.join("store"));
+        let img = image_file(tmp, "a.png", 400, 100);
+        cut_for_setup(&store, &two_dells(), &img, DEFAULT_GAP_MM).unwrap();
+        store
+    }
+
+    #[test]
+    fn unknown_setup_is_none() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::new(tmp.path().join("store"));
+        assert_eq!(recut_reason(&store, &two_dells()).unwrap(), None);
+    }
+
+    #[test]
+    fn without_image_is_none() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = cut_two_dells(tmp.path());
+        edit_record(&store, &two_dells(), |r| r.image = None);
+        assert_eq!(recut_reason(&store, &two_dells_hidpi()).unwrap(), None);
+    }
+
+    #[test]
+    fn fresh_cut_is_none() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = cut_two_dells(tmp.path());
+        assert_eq!(recut_reason(&store, &two_dells()).unwrap(), None);
+    }
+
+    #[test]
+    fn changed_adjacency_is_layout() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = cut_two_dells(tmp.path());
+        edit_record(&store, &two_dells(), |r| {
+            r.layout.as_mut().unwrap().adjacency = BTreeSet::new();
+        });
+        assert_eq!(
+            recut_reason(&store, &two_dells()).unwrap(),
+            Some(RecutReason::Layout)
+        );
+    }
+
+    #[test]
+    fn changed_resolution_is_resolution() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = cut_two_dells(tmp.path());
+        assert_eq!(two_dells_hidpi().id(), two_dells().id());
+        assert_eq!(
+            recut_reason(&store, &two_dells_hidpi()).unwrap(),
+            Some(RecutReason::Resolution)
+        );
+    }
+
+    #[test]
+    fn no_stored_layout_and_sizes_fit_is_none() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = cut_two_dells(tmp.path());
+        edit_record(&store, &two_dells(), |r| r.layout = None);
+        assert_eq!(recut_reason(&store, &two_dells()).unwrap(), None);
+    }
+
+    #[test]
+    fn no_stored_layout_and_size_mismatch_is_resolution() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = cut_two_dells(tmp.path());
+        edit_record(&store, &two_dells(), |r| r.layout = None);
+        assert_eq!(
+            recut_reason(&store, &two_dells_hidpi()).unwrap(),
+            Some(RecutReason::Resolution)
+        );
+    }
+
+    #[test]
+    fn corrupt_state_is_store_error() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::new(tmp.path().join("store"));
+        std::fs::create_dir_all(store.root()).unwrap();
+        std::fs::write(store.root().join("state.json"), "{").unwrap();
+        let err = recut_reason(&store, &two_dells()).unwrap_err();
+        assert!(matches!(err, StoreError::Parse(_)));
     }
 
     #[test]
