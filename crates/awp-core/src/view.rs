@@ -465,6 +465,25 @@ mod tests {
         }
 
         #[test]
+        fn layout_view_rotated_display_is_portrait() {
+            let tmp = tempfile::tempdir().unwrap();
+            let store = Store::new(tmp.path().join("store"));
+            let mut tall = crate::fixtures::display(
+                2,
+                DELL_R,
+                (1920.0, 0.0, 1080.0, 1920.0),
+                (1080, 1920),
+                (300.0, 530.0),
+            );
+            tall.rotation = crate::display::Rotation::R90;
+            let setup = Setup::from_displays(&[dell(1, DELL_L, 0.0, 0.0), tall]);
+            let view = layout_view(&store, &setup).unwrap();
+            let r = view.layout.displays[1].rect;
+            assert!(r.height > r.width, "{r:?}");
+            assert_eq!(view.names.len(), 2);
+        }
+
+        #[test]
         fn layout_view_mirrored_setup() {
             let tmp = tempfile::tempdir().unwrap();
             let store = Store::new(tmp.path().join("store"));

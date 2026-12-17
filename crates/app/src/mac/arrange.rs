@@ -19,10 +19,11 @@ const SETUP_CHANGED: &str = "sestava se mezitím změnila";
 const NO_IMAGE: &str = "sestava nemá obrázek v knihovně";
 
 /// Ověří, že rozmístění z okna patří právě připojené sestavě (podle klíče).
-pub fn apply_check(current: Option<&Setup>, key: &str) -> Result<(), String> {
-    match current {
-        Some(setup) if setup_key(&setup.id()) == key => Ok(()),
-        _ => Err(SETUP_CHANGED.to_string()),
+pub fn apply_check(current: &Setup, key: &str) -> Result<(), String> {
+    if setup_key(&current.id()) == key {
+        Ok(())
+    } else {
+        Err(SETUP_CHANGED.to_string())
     }
 }
 
@@ -80,9 +81,8 @@ pub fn pouzit_rozmisteni(
     key: String,
     layout: PhysicalLayout,
 ) -> Result<(), String> {
-    let setup = current_displays().ok();
-    apply_check(setup.as_ref(), &key)?;
-    let setup = setup.ok_or(SETUP_CHANGED)?;
+    let setup = current_displays()?;
+    apply_check(&setup, &key)?;
     start_recut(&app, setup, layout)
 }
 
@@ -134,21 +134,13 @@ mod tests {
     fn apply_check_accepts_current_setup() {
         let current = setup(1);
         let key = setup_key(&current.id());
-        assert_eq!(apply_check(Some(&current), &key), Ok(()));
+        assert_eq!(apply_check(&current, &key), Ok(()));
     }
 
     #[test]
     fn apply_check_rejects_other_setup() {
         let key = setup_key(&setup(2).id());
-        assert_eq!(
-            apply_check(Some(&setup(1)), &key),
-            Err(SETUP_CHANGED.to_string())
-        );
-    }
-
-    #[test]
-    fn apply_check_without_displays() {
-        assert_eq!(apply_check(None, "k"), Err(SETUP_CHANGED.to_string()));
+        assert_eq!(apply_check(&setup(1), &key), Err(SETUP_CHANGED.to_string()));
     }
 
     #[test]

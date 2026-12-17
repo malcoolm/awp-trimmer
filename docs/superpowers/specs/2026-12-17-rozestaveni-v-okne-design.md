@@ -140,3 +140,19 @@ pokračuje. Má být ve vánočním vydání 0.5.0 (do 23. 12.).
   (uložené / odvozené / bez obrázku).
 - Na domácí sestavě (notebook + iPad přes Sidecar, případně Apple TV): kritéria #28 a sekce
   v `docs/testing-sestavy.md`; po Novém roce na sestavě s Delly.
+
+## Upřesnění při implementaci (2026-12-17)
+
+- `LayoutView` nese `names` (v pořadí displejů) a `layout: PhysicalLayout` místo seznamu
+  `LayoutDisplayView`; obsah je stejný.
+- `nahled_obrazku(key)` hledá obrázek podle klíče sestavy v `state.json`, aby běžel mimo
+  hlavní vlákno; `rozmisteni_sestavy` a `pouzit_rozmisteni` čtou displeje přímo (synchronní
+  příkazy běží v hlavním vlákně), takže okno nikdy nepracuje se zastaralou sestavou.
+- Pravidla neuložených úprav jsou v jádře (`LayoutEdit::continue_from`, `for_view`)
+  s testy; stůl úpravu použije jen pro tutéž sestavu se stejným počtem displejů.
+- Rozměr obrázku pro výřez bere v potaz orientaci z EXIF (jako krájení); náhled zachová
+  barevný profil.
+- `recut` odmítne i rozmístění, jehož rozměry displejů neodpovídají sestavě.
+- Sestava se smazanou kopií obrázku se v okně chová jako sestava bez obrázku („Nejdřív
+  vyberte obrázek“): nápravou je vybrat obrázek znovu, stejně jako radí hláška
+  znovunakrájení.
