@@ -162,15 +162,18 @@ z `cargo xtask dist` z `main` po story #18. Úložiště `~/Library/Application 
 nechte, bod 1 ověřuje přechod ze 0.4.0. Log aplikace: spustit
 `AWP Trimmer.app/Contents/MacOS/awp-trimmer` z Terminálu. Kritérium „změna rozmístění se
 projeví“ ověří okno pro rozestavení (#28).
+Ověřeno 2026-12-17 na domácí sestavě autora (notebook + iPad přes Sidecar; „Dell“ v bodech
+nahradil iPad), macOS 27.3, aplikace z `cargo xtask dist` z `main` po story #18. Na sestavě
+s Delly se body projdou znovu po Novém roce.
 
 | # | Když … | pak … | Výsledek |
 |---|---|---|---|
-| 1 | spustím novou verzi nad úložištěm z 0.4.0 | každá známá sestava má pozadí, v logu není „obrázek se znovu nakrájí“ a `state.json` se načetl (žádná chyba v okně) | |
-| 2 | v nové verzi nakrájím obrázek | záznam sestavy v `state.json` má pole `layout` (polohy displejů v mm a sousedství) | |
-| 3 | v Nastavení → Monitory změním rozlišení jednoho Dellu | po ustálení log „změnilo se rozlišení, obrázek se znovu nakrájí“, okno krátce ukazuje „Krájím…“, pak je pozadí nastavené bez problému; `layout` v `state.json` je beze změny | |
-| 4 | při běžící aplikaci přesunu v Nastavení → Monitory notebook zpod Dellů vedle Dellů a pak zpátky | po každém přesunu log „změnilo se sousedství displejů, obrázek se znovu nakrájí“ a nové pozadí; krájení proběhne jen jednou na přesun | |
-| 5 | totéž přerovnání udělám při ukončené aplikaci a aplikaci spustím | po spuštění se obrázek znovu nakrájí a pozadí sedí | |
-| 6 | zavřu notebook (sestava jen s Delly) a otevřu ho zpět | každá sestava má své pozadí a svůj `layout`; po návratu se nic znovu nekrájí | |
-| 7 | smažu původní soubor obrázku a zopakuji bod 3 | znovunakrájení funguje z kopie v `library/` | |
-| 8 | v okně vyberu velký obrázek (12000 px a víc) a během krájení změním rozlišení Dellu | po dokončení krájení log „sestava se zkontroluje znovu po jeho skončení“, pak „změnilo se rozlišení, obrázek se znovu nakrájí“ a pozadí sedí bez problému v okně | |
-| 9 | smažu soubor kopie obrázku v `library/` a změním rozlišení | okno ukáže „Obrázek se po změně displejů nepodařilo znovu nakrájet: sestava nemá obrázek v knihovně, vyberte obrázek znovu“; po výběru obrázku je vše v pořádku | |
+| 1 | spustím novou verzi nad úložištěm z 0.4.0 | každá známá sestava má pozadí, v logu není „obrázek se znovu nakrájí“ a `state.json` se načetl (žádná chyba v okně) || OK (2026-12-17): sestava notebook + iPad známá z 0.4.0, pozadí nastaveno bez znovunakrájení |
+| 2 | v nové verzi nakrájím obrázek | záznam sestavy v `state.json` má pole `layout` (polohy displejů v mm a sousedství) || OK (2026-12-17): `layout` uložen, iPad 0–262,8 mm, notebook od 277,8 mm (mezera 15 mm) |
+| 3 | v Nastavení → Monitory změním rozlišení jednoho Dellu | po ustálení log „změnilo se rozlišení, obrázek se znovu nakrájí“, okno krátce ukazuje „Krájím…“, pak je pozadí nastavené bez problému; `layout` v `state.json` je beze změny || OK (2026-12-17) po opravě: dřív se v logu a krátce v okně ukazovala chyba starých řezů, teď se během znovunakrájení nehlásí |
+| 4 | při běžící aplikaci přesunu v Nastavení → Monitory notebook zpod Dellů vedle Dellů a pak zpátky | po každém přesunu log „změnilo se sousedství displejů, obrázek se znovu nakrájí“ a nové pozadí; krájení proběhne jen jednou na přesun || OK (2026-12-17): iPad vlevo → nad notebook → vlevo, jedno znovunakrájení na přesun |
+| 5 | totéž přerovnání udělám při ukončené aplikaci a aplikaci spustím | po spuštění se obrázek znovu nakrájí a pozadí sedí || OK (2026-12-17): po spuštění „změnilo se sousedství displejů“ a nové pozadí |
+| 6 | zavřu notebook (sestava jen s Delly) a otevřu ho zpět | každá sestava má své pozadí a svůj `layout`; po návratu se nic znovu nekrájí || OK (2026-12-17): odpojení a připojení Sidecar, bez znovunakrájení |
+| 7 | smažu původní soubor obrázku a zopakuji bod 3 | znovunakrájení funguje z kopie v `library/` || OK (2026-12-17): znovunakrájení z `library/` u notebooku i iPadu |
+| 8 | v okně vyberu velký obrázek (12000 px a víc) a během krájení změním rozlišení Dellu | po dokončení krájení log „sestava se zkontroluje znovu po jeho skončení“, pak „změnilo se rozlišení, obrázek se znovu nakrájí“ a pozadí sedí bez problému v okně || OK (2026-12-17): obrázek 14000 × 9000 px, několik změn rozlišení během krájení, po skončení „sestava se zkontroluje znovu“ a řezy sedí |
+| 9 | smažu soubor kopie obrázku v `library/` a změním rozlišení | okno ukáže jen „Obrázek se po změně displejů nepodařilo znovu nakrájet: sestava nemá obrázek v knihovně, vyberte obrázek znovu“ (bez „Pozadí nejde nastavit“); po výběru obrázku je vše v pořádku || OK (2026-12-17) po opravě: dřív dvě hlášky (problém řezů + zdvojený úvod), teď jediná |
