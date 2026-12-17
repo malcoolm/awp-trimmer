@@ -75,7 +75,8 @@ fn cut_at(
 ) -> Result<CutResult, CutError> {
     let bytes = std::fs::read(image).map_err(SliceError::Read)?;
     let loaded = decode_image(&bytes)?;
-    let mut state = store.load()?;
+    // Nečitelný stav má selhat dřív, než se cokoli zapíše.
+    store.load()?;
     let layout = derive_layout(setup, gap_mm, &BTreeMap::new());
     let members: BTreeSet<_> = setup.displays.iter().map(|d| d.member.clone()).collect();
     let area = continuous_area(&layout, &members).ok_or(CutError::NoDisplays)?;
@@ -133,12 +134,13 @@ fn cut_at(
             },
         });
     }
-    state.record(StoredSetup {
+    let record = StoredSetup {
         id: id.clone(),
         slices: stored,
         image: Some(library_file),
-    });
-    if let Err(e) = store.save(&state) {
+        layout: None,
+    };
+    if let Err(e) = store.update(|state| state.record(record)) {
         remove_all(&written);
         return Err(e.into());
     }

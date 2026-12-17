@@ -2,10 +2,12 @@
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
 use crate::display::PixelSize;
+use crate::layout::StoredLayout;
 use crate::setup::{Setup, SetupId, SetupMember};
 
 /// Verze formátu `state.json`.
@@ -32,6 +34,9 @@ pub struct StoredSetup {
     /// nastavených mimo aplikaci.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
+    /// Rozmístění displejů, se kterým se řezy krájely; chybí u sestav z verzí do 0.4.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<StoredLayout>,
 }
 
 /// Obsah `state.json`.
@@ -108,14 +113,20 @@ pub struct Assignment {
     pub path: PathBuf,
 }
 
-/// Adresář úložiště aplikace.
+/// Adresář úložiště aplikace. Všechny zápisy stavu jdou přes `update`, aby se souběžné
+/// zápisy v jednom procesu neztratily.
 pub struct Store {
     root: PathBuf,
+    /// Zámek zápisu stavu (načti–uprav–ulož v `update`).
+    lock: Mutex<()>,
 }
 
 impl Store {
     pub fn new(root: PathBuf) -> Store {
-        Store { root }
+        Store {
+            root,
+            lock: Mutex::new(()),
+        }
     }
 
     pub fn root(&self) -> &Path {
@@ -138,8 +149,19 @@ impl Store {
         Ok(state)
     }
 
-    /// Uloží stav atomicky (dočasný soubor ve stejném adresáři a přejmenování).
-    pub fn save(&self, state: &State) -> Result<(), StoreError> {
+    /// Načte stav, upraví ho `f` a uloží, vše pod zámkem úložiště. Když stav nejde načíst,
+    /// `f` se nezavolá a nic se nezapíše. Panika v `f` zámek neblokuje pro další zápisy.
+    pub fn update<R>(&self, f: impl FnOnce(&mut State) -> R) -> Result<R, StoreError> {
+        let _guard = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut state = self.load()?;
+        let result = f(&mut state);
+        self.save(&state)?;
+        Ok(result)
+    }
+
+    /// Uloží stav atomicky (dočasný soubor ve stejném adresáři a přejmenování). Mimo testy
+    /// jen přes `update`.
+    fn save(&self, state: &State) -> Result<(), StoreError> {
         std::fs::create_dir_all(&self.root).map_err(|e| io_error(self.root.clone(), &e))?;
         let json =
             serde_json::to_vec_pretty(state).map_err(|e| StoreError::Parse(e.to_string()))?;
@@ -282,7 +304,11 @@ pub(crate) fn io_error(path: PathBuf, e: &std::io::Error) -> StoreError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeMap;
+
+    use crate::adjacency::adjacencies;
     use crate::fixtures::{self, DELL_L, DELL_R};
+    use crate::layout::{StoredLayout, derive_layout};
     use crate::setup::Setup;
 
     fn stored(n: u32) -> StoredSetup {
@@ -304,6 +330,7 @@ mod tests {
                 })
                 .collect(),
             image: None,
+            layout: None,
         }
     }
 
@@ -442,6 +469,112 @@ mod tests {
         assert_eq!(store.load().unwrap(), state);
     }
 
+    /// Záznam s vlastním id (jeden člen s pořadím `ordinal`), bez řezů.
+    fn with_id(ordinal: u32) -> StoredSetup {
+        StoredSetup {
+            id: SetupId(vec![SetupMember {
+                identities: Vec::new(),
+                ordinal,
+            }]),
+            slices: Vec::new(),
+            image: None,
+            layout: None,
+        }
+    }
+
+    #[test]
+    fn state_without_layout_loads() {
+        let dir = tempfile::tempdir().unwrap();
+        // Tvar `state.json` z verze 0.4: s obrázkem, bez pole `layout`.
+        std::fs::write(
+            dir.path().join("state.json"),
+            r#"{"version":1,"setups":[{"id":[],"slices":[],"image":"library/a.png"}]}"#,
+        )
+        .unwrap();
+        let state = Store::new(dir.path().to_path_buf()).load().unwrap();
+        assert_eq!(state.setups.len(), 1);
+        assert_eq!(state.setups[0].layout, None);
+        assert_eq!(state.setups[0].image.as_deref(), Some("library/a.png"));
+    }
+
+    #[test]
+    fn none_layout_is_not_serialized() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        store.update(|s| s.record(stored(1))).unwrap();
+        let text = std::fs::read_to_string(dir.path().join("state.json")).unwrap();
+        assert!(!text.contains("layout"), "{text}");
+    }
+
+    #[test]
+    fn layout_is_stored_and_loaded() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let setup = fixtures::verified_setup();
+        let mut with_layout = stored(1);
+        with_layout.layout = Some(StoredLayout {
+            adjacency: adjacencies(&setup),
+            layout: derive_layout(&setup, 15.0, &BTreeMap::new()),
+        });
+        store.update(|s| s.record(with_layout.clone())).unwrap();
+        assert_eq!(
+            store.load().unwrap().find(&with_layout.id),
+            Some(&with_layout)
+        );
+    }
+
+    #[test]
+    fn update_concurrent_writers_keep_all() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = std::sync::Arc::new(Store::new(dir.path().to_path_buf()));
+        let threads: Vec<_> = (0..2u32)
+            .map(|t| {
+                let store = std::sync::Arc::clone(&store);
+                std::thread::spawn(move || {
+                    for i in 0..25 {
+                        store.update(|s| s.record(with_id(t * 100 + i))).unwrap();
+                    }
+                })
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap();
+        }
+        assert_eq!(store.load().unwrap().setups.len(), 50);
+    }
+
+    #[test]
+    fn update_returns_closure_result() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        assert_eq!(store.update(|s| s.setups.len()).unwrap(), 0);
+    }
+
+    #[test]
+    fn update_on_corrupt_state_does_not_call_closure() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.json");
+        std::fs::write(&path, "{").unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let err = store
+            .update(|_| panic!("na poškozeném stavu se úprava nevolá"))
+            .unwrap_err();
+        assert!(matches!(err, StoreError::Parse(_)));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{");
+    }
+
+    #[test]
+    fn update_after_panic_still_works() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            store.update(|_| panic!("úprava spadla"))
+        }));
+        assert!(panicked.is_err());
+        store.update(|s| s.record(stored(1))).unwrap();
+        assert_eq!(store.load().unwrap().setups.len(), 1);
+    }
+
     #[test]
     fn unknown_version_is_error() {
         let dir = tempfile::tempdir().unwrap();
@@ -473,6 +606,7 @@ mod tests {
                 })
                 .collect(),
             image: None,
+            layout: None,
         }
     }
 

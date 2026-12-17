@@ -177,7 +177,7 @@ mod tests {
     use std::path::PathBuf;
 
     use awp_core::display::{Display, DisplayIdentity, PixelSize, PointRect, Rotation};
-    use awp_core::store::{State, StoredSetup, StoredSlice};
+    use awp_core::store::{StoredSetup, StoredSlice};
 
     fn display(system_id: u32, serial: u32, builtin: bool, px: (u32, u32)) -> Display {
         Display {
@@ -233,13 +233,16 @@ mod tests {
                 }
             })
             .collect();
-        let mut state = State::default();
-        state.record(StoredSetup {
-            id: setup.id(),
-            slices,
-            image: None,
-        });
-        store.save(&state).unwrap();
+        store
+            .update(|state| {
+                state.record(StoredSetup {
+                    id: setup.id(),
+                    slices,
+                    image: None,
+                    layout: None,
+                })
+            })
+            .unwrap();
         store
     }
 
