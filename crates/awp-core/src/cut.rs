@@ -6,13 +6,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::adjacency::adjacencies;
 use crate::crop::{continuous_area, default_crop, low_resolution};
 use crate::display::PixelSize;
-use crate::layout::derive_layout;
+use crate::layout::{PhysicalLayout, StoredLayout, layout_for};
 use crate::library;
 use crate::setup::{Setup, SetupId, SetupMember};
 use crate::slice::{SliceError, decode_image, save_png, slice};
-use crate::store::{Store, StoreError, StoredSetup, StoredSlice};
+use crate::store::{Store, StoreError, StoredSetup, StoredSlice, is_plain_relative};
 use crate::view::display_name;
 
 /// Výchozí mezera mezi displeji v mm.
@@ -47,22 +48,60 @@ pub enum CutError {
     MissingDisplay,
     #[error("systémové hodiny ukazují čas před rokem 1970")]
     Clock,
+    #[error("sestava nemá obrázek v knihovně, vyberte obrázek znovu")]
+    NoImage,
+    #[error("rozmístění neodpovídá sestavě")]
+    InvalidLayout,
 }
 
-/// Nakrájí obrázek `image` pro `setup` s mezerou `gap_mm`. Vše, co může selhat, proběhne
-/// před zápisem řezů; když selže zápis řezu nebo uložení stavu, zapsané řezy se smažou.
+/// Nakrájí obrázek `image` pro `setup` podle uloženého rozmístění sestavy (`layout_for`;
+/// `default_gap_mm` se použije jen při novém odvození). Vše, co může selhat, proběhne před
+/// zápisem řezů; když selže zápis řezu nebo uložení stavu, zapsané řezy se smažou.
 /// Zrcadlená skupina dostane jeden řez (kořenový displej).
 pub fn cut_for_setup(
     store: &Store,
     setup: &Setup,
     image: &Path,
-    gap_mm: f64,
+    default_gap_mm: f64,
 ) -> Result<CutResult, CutError> {
-    let run = SystemTime::now()
+    cut_at(store, setup, image, default_gap_mm, now_run()?)
+}
+
+/// Znovu nakrájí obrázek sestavy z kopie v knihovně. S `Some` krájí podle zadaného
+/// rozmístění a uloží ho, s `None` podle uloženého (`layout_for`). Sestava bez kopie
+/// v knihovně (nebo neznámá) je `CutError::NoImage`. Zápis je vše, nebo nic jako
+/// u `cut_for_setup`.
+pub fn recut(
+    store: &Store,
+    setup: &Setup,
+    layout: Option<PhysicalLayout>,
+    default_gap_mm: f64,
+) -> Result<CutResult, CutError> {
+    if let Some(layout) = &layout {
+        validate_layout(setup, layout)?;
+    }
+    let state = store.load()?;
+    let image = state
+        .find(&setup.id())
+        .and_then(|s| s.image.clone())
+        .ok_or(CutError::NoImage)?;
+    if !is_plain_relative(&image) {
+        return Err(StoreError::InvalidPath(image).into());
+    }
+    let bytes = std::fs::read(store.absolute(&image)).map_err(SliceError::Read)?;
+    let source = Source {
+        bytes: &bytes,
+        library_file: Some(image),
+    };
+    cut_with(store, setup, source, layout, default_gap_mm, now_run()?)
+}
+
+/// Běh krájení: ms od epochy.
+fn now_run() -> Result<u128, CutError> {
+    Ok(SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| CutError::Clock)?
-        .as_millis();
-    cut_at(store, setup, image, gap_mm, run)
+        .as_millis())
 }
 
 /// `cut_for_setup` s daným během (testy tak můžou předem obsadit cílové soubory).
@@ -70,14 +109,67 @@ fn cut_at(
     store: &Store,
     setup: &Setup,
     image: &Path,
-    gap_mm: f64,
+    default_gap_mm: f64,
     run: u128,
 ) -> Result<CutResult, CutError> {
     let bytes = std::fs::read(image).map_err(SliceError::Read)?;
-    let loaded = decode_image(&bytes)?;
+    let source = Source {
+        bytes: &bytes,
+        library_file: None,
+    };
+    cut_with(store, setup, source, None, default_gap_mm, run)
+}
+
+/// Zdroj krájení: obsah obrázku a jeho kopie v knihovně (`None`: nový obrázek, kopie se
+/// teprve vytvoří).
+struct Source<'a> {
+    bytes: &'a [u8],
+    library_file: Option<String>,
+}
+
+/// Zadané rozmístění musí mít stejné členy ve stejném pořadí jako sestava a konečné
+/// rozměry s kladnou šířkou i výškou.
+fn validate_layout(setup: &Setup, layout: &PhysicalLayout) -> Result<(), CutError> {
+    let valid = setup.displays.len() == layout.displays.len()
+        && setup.displays.iter().zip(&layout.displays).all(|(d, l)| {
+            let r = l.rect;
+            d.member == l.member
+                && r.x.is_finite()
+                && r.y.is_finite()
+                && r.width.is_finite()
+                && r.height.is_finite()
+                && r.width > 0.0
+                && r.height > 0.0
+        });
+    if valid {
+        Ok(())
+    } else {
+        Err(CutError::InvalidLayout)
+    }
+}
+
+/// Společná cesta krájení: rozmístění (zadané, jinak `layout_for`), výřez, řezy, kopie
+/// v knihovně a záznam s rozmístěním přes `Store::update`.
+fn cut_with(
+    store: &Store,
+    setup: &Setup,
+    source: Source<'_>,
+    layout: Option<PhysicalLayout>,
+    default_gap_mm: f64,
+    run: u128,
+) -> Result<CutResult, CutError> {
+    let loaded = decode_image(source.bytes)?;
     // Nečitelný stav má selhat dřív, než se cokoli zapíše.
-    store.load()?;
-    let layout = derive_layout(setup, gap_mm, &BTreeMap::new());
+    let state = store.load()?;
+    let layout = match layout {
+        Some(layout) => layout,
+        None => {
+            let stored = state.find(&setup.id()).and_then(|s| s.layout.as_ref());
+            layout_for(setup, stored, default_gap_mm, &BTreeMap::new())
+                .0
+                .layout
+        }
+    };
     let members: BTreeSet<_> = setup.displays.iter().map(|d| d.member.clone()).collect();
     let area = continuous_area(&layout, &members).ok_or(CutError::NoDisplays)?;
     let size = PixelSize {
@@ -102,7 +194,10 @@ fn cut_at(
         })
         .collect();
 
-    let library_file = library::import(store, &bytes, loaded.kind)?;
+    let library_file = match source.library_file {
+        Some(file) => file,
+        None => library::import(store, source.bytes, loaded.kind)?,
+    };
     let id = setup.id();
     // Indexy displejů hledat před prvním zápisem.
     let mut targets = Vec::new();
@@ -138,7 +233,10 @@ fn cut_at(
         id: id.clone(),
         slices: stored,
         image: Some(library_file),
-        layout: None,
+        layout: Some(StoredLayout {
+            adjacency: adjacencies(setup),
+            layout,
+        }),
     };
     if let Err(e) = store.update(|state| state.record(record)) {
         remove_all(&written);
@@ -161,6 +259,7 @@ fn remove_all(paths: &[PathBuf]) {
 mod tests {
     use super::*;
     use crate::fixtures::*;
+    use crate::layout::derive_layout;
 
     fn two_dells() -> Setup {
         Setup::from_displays(&[dell(1, DELL_L, 0.0, 0.0), dell(2, DELL_R, 1920.0, 0.0)])
@@ -358,6 +457,216 @@ mod tests {
             .collect();
         names.sort();
         assert_eq!(names, ["Displej 2", "Neznámý monitor"]);
+    }
+
+    /// Záznam sestavy po krájení.
+    fn record_of(store: &Store, setup: &Setup) -> StoredSetup {
+        store.load().unwrap().find(&setup.id()).unwrap().clone()
+    }
+
+    /// Odvozené rozmístění `setup` s pravým Dellem (druhý v pořadí sestavy) posunutým o 40 mm.
+    fn moved_layout(setup: &Setup) -> PhysicalLayout {
+        let mut layout = derive_layout(setup, DEFAULT_GAP_MM, &BTreeMap::new());
+        layout.displays[1].rect.x += 40.0;
+        layout
+    }
+
+    #[test]
+    fn cut_stores_layout() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::new(tmp.path().join("store"));
+        let setup = two_dells();
+        let img = image_file(tmp.path(), "a.png", 400, 100);
+        cut_for_setup(&store, &setup, &img, DEFAULT_GAP_MM).unwrap();
+        assert_eq!(
+            record_of(&store, &setup).layout,
+            Some(StoredLayout {
+                adjacency: adjacencies(&setup),
+                layout: derive_layout(&setup, DEFAULT_GAP_MM, &BTreeMap::new()),
+            })
+        );
+    }
+
+    #[test]
+    fn recut_with_layout_records_it_and_uses_library_copy() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::new(tmp.path().join("store"));
+        let setup = two_dells();
+        let img = image_file(tmp.path(), "a.png", 400, 100);
+        let first = cut_for_setup(&store, &setup, &img, DEFAULT_GAP_MM).unwrap();
+        std::fs::remove_file(&img).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let moved = moved_layout(&setup);
+        let result = recut(&store, &setup, Some(moved.clone()), DEFAULT_GAP_MM).unwrap();
+        assert!(result.run > first.run);
+        let rec = record_of(&store, &setup);
+        let stored = rec.layout.unwrap();
+        assert_eq!(stored.layout, moved);
+        assert_eq!(stored.adjacency, adjacencies(&setup));
+        let files = pngs_in(&setup_dir(&store, &setup));
+        for i in 0..2 {
+            assert!(
+                files.contains(&format!("{}-{i}.png", result.run)),
+                "{files:?}"
+            );
+        }
+        assert!(
+            rec.slices
+                .iter()
+                .all(|s| s.file.contains(&result.run.to_string()))
+        );
+    }
+
+    #[test]
+    fn cut_reuses_stored_layout() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::new(tmp.path().join("store"));
+        let setup = two_dells();
+        let img = image_file(tmp.path(), "a.png", 400, 100);
+        cut_for_setup(&store, &setup, &img, DEFAULT_GAP_MM).unwrap();
+        let moved = moved_layout(&setup);
+        recut(&store, &setup, Some(moved.clone()), DEFAULT_GAP_MM).unwrap();
+        let other = image_file(tmp.path(), "b.png", 300, 100);
+        cut_for_setup(&store, &setup, &other, DEFAULT_GAP_MM).unwrap();
+        assert_eq!(record_of(&store, &setup).layout.unwrap().layout, moved);
+    }
+
+    #[test]
+    fn cut_rederives_after_adjacency_change() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::new(tmp.path().join("store"));
+        let setup = two_dells();
+        let img = image_file(tmp.path(), "a.png", 400, 100);
+        cut_for_setup(&store, &setup, &img, DEFAULT_GAP_MM).unwrap();
+        recut(&store, &setup, Some(moved_layout(&setup)), DEFAULT_GAP_MM).unwrap();
+        // Uložené sousedství jiné než současné (jako po přerovnání displejů).
+        store
+            .update(|s| {
+                let rec = s.setups.iter_mut().find(|r| r.id == setup.id()).unwrap();
+                rec.layout.as_mut().unwrap().adjacency = BTreeSet::new();
+            })
+            .unwrap();
+        cut_for_setup(&store, &setup, &img, DEFAULT_GAP_MM).unwrap();
+        let stored = record_of(&store, &setup).layout.unwrap();
+        assert_eq!(stored.adjacency, adjacencies(&setup));
+        assert_eq!(
+            stored.layout,
+            derive_layout(&setup, DEFAULT_GAP_MM, &BTreeMap::new())
+        );
+    }
+
+    #[test]
+    fn recut_without_library_copy_is_no_image() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::new(tmp.path().join("store"));
+        let setup = two_dells();
+        // Neznámá sestava.
+        let err = recut(&store, &setup, None, DEFAULT_GAP_MM).unwrap_err();
+        assert!(matches!(err, CutError::NoImage));
+        assert_eq!(
+            err.to_string(),
+            "sestava nemá obrázek v knihovně, vyberte obrázek znovu"
+        );
+        // Sestava nakrájená mimo aplikaci (bez kopie v knihovně).
+        store
+            .update(|s| {
+                s.record(StoredSetup {
+                    id: setup.id(),
+                    slices: Vec::new(),
+                    image: None,
+                    layout: None,
+                })
+            })
+            .unwrap();
+        let before = std::fs::read(store.root().join("state.json")).unwrap();
+        let err = recut(&store, &setup, None, DEFAULT_GAP_MM).unwrap_err();
+        assert!(matches!(err, CutError::NoImage));
+        assert_eq!(
+            std::fs::read(store.root().join("state.json")).unwrap(),
+            before
+        );
+    }
+
+    #[test]
+    fn recut_missing_library_copy_writes_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::new(tmp.path().join("store"));
+        let setup = two_dells();
+        let img = image_file(tmp.path(), "a.png", 400, 100);
+        cut_for_setup(&store, &setup, &img, DEFAULT_GAP_MM).unwrap();
+        let library = record_of(&store, &setup).image.unwrap();
+        std::fs::remove_file(store.absolute(&library)).unwrap();
+        let before = std::fs::read(store.root().join("state.json")).unwrap();
+        let files = pngs_in(&setup_dir(&store, &setup));
+        let err = recut(&store, &setup, None, DEFAULT_GAP_MM).unwrap_err();
+        assert!(matches!(err, CutError::Image(SliceError::Read(_))));
+        assert_eq!(
+            std::fs::read(store.root().join("state.json")).unwrap(),
+            before
+        );
+        assert_eq!(pngs_in(&setup_dir(&store, &setup)), files);
+    }
+
+    #[test]
+    fn recut_rejects_foreign_image_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::new(tmp.path().join("store"));
+        let setup = two_dells();
+        image_file(tmp.path(), "venku.png", 400, 100);
+        store
+            .update(|s| {
+                s.record(StoredSetup {
+                    id: setup.id(),
+                    slices: Vec::new(),
+                    image: Some("../venku.png".to_string()),
+                    layout: None,
+                })
+            })
+            .unwrap();
+        let err = recut(&store, &setup, None, DEFAULT_GAP_MM).unwrap_err();
+        assert!(matches!(err, CutError::Store(StoreError::InvalidPath(_))));
+    }
+
+    #[test]
+    fn recut_invalid_layout_writes_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::new(tmp.path().join("store"));
+        let setup = two_dells();
+        let img = image_file(tmp.path(), "a.png", 400, 100);
+        cut_for_setup(&store, &setup, &img, DEFAULT_GAP_MM).unwrap();
+        let before = std::fs::read(store.root().join("state.json")).unwrap();
+        let files = pngs_in(&setup_dir(&store, &setup));
+        let mut one = moved_layout(&setup);
+        one.displays.pop();
+        let mut zero_width = moved_layout(&setup);
+        zero_width.displays[0].rect.width = 0.0;
+        let mut nan_height = moved_layout(&setup);
+        nan_height.displays[1].rect.height = f64::NAN;
+        let mut swapped = moved_layout(&setup);
+        swapped.displays.swap(0, 1);
+        for bad in [one, zero_width, nan_height, swapped] {
+            let err = recut(&store, &setup, Some(bad), DEFAULT_GAP_MM).unwrap_err();
+            assert!(matches!(err, CutError::InvalidLayout), "{err}");
+            assert_eq!(err.to_string(), "rozmístění neodpovídá sestavě");
+        }
+        assert_eq!(
+            std::fs::read(store.root().join("state.json")).unwrap(),
+            before
+        );
+        assert_eq!(pngs_in(&setup_dir(&store, &setup)), files);
+    }
+
+    #[test]
+    fn recut_mirrored_setup() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::new(tmp.path().join("store"));
+        let mut left = dell(2, DELL_L, -1080.0, -1080.0);
+        left.mirror_of = Some(3);
+        let setup = Setup::from_displays(&[left, dell(3, DELL_R, 840.0, -1080.0)]);
+        let img = image_file(tmp.path(), "a.png", 400, 100);
+        cut_for_setup(&store, &setup, &img, DEFAULT_GAP_MM).unwrap();
+        recut(&store, &setup, None, DEFAULT_GAP_MM).unwrap();
+        assert_eq!(record_of(&store, &setup).slices.len(), 1);
     }
 
     #[test]

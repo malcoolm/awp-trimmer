@@ -37,7 +37,8 @@ mod probe {
         Slice {
             /// Cesta k obrázku (JPEG, PNG, WebP).
             image: std::path::PathBuf,
-            /// Mezera mezi sousedními displeji v mm (rámečky), výchozí 15.
+            /// Mezera mezi sousedy v mm pro nově odvozené rozmístění (uložené rozmístění
+            /// sestavy má přednost), výchozí 15.
             #[arg(long, default_value_t = awp_core::cut::DEFAULT_GAP_MM)]
             mezera: f64,
         },

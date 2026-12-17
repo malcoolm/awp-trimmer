@@ -280,7 +280,7 @@ impl Store {
 }
 
 /// Cesta bez prázdných, `.` a `..` segmentů a bez `:` a `\\` (žádný únik z úložiště).
-fn is_plain_relative(file: &str) -> bool {
+pub(crate) fn is_plain_relative(file: &str) -> bool {
     file.split('/').all(|segment| {
         !segment.is_empty() && segment != "." && segment != ".." && !segment.contains([':', '\\'])
     })
