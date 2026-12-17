@@ -98,6 +98,8 @@ pub fn done_status(
 struct Inner {
     status: CutStatus,
     previous: CutStatus,
+    /// Během krájení se přeskočilo znovunakrájení; po skončení se sestava zkontroluje znovu.
+    recheck: bool,
 }
 
 /// Stav krájení sdílený mezi hlavním vláknem a vláknem krájení.
@@ -108,6 +110,7 @@ impl Default for CutState {
         Self(Mutex::new(Inner {
             status: CutStatus::Idle,
             previous: CutStatus::Idle,
+            recheck: false,
         }))
     }
 }
@@ -144,6 +147,16 @@ impl CutState {
             "finish se volá jen po úspěšném try_begin"
         );
         inner.status = status;
+    }
+
+    /// Zapamatuje si, že se během krájení přeskočilo znovunakrájení.
+    pub fn defer_recheck(&self) {
+        self.lock().recheck = true;
+    }
+
+    /// Zda se má po skončení krájení sestava zkontrolovat znovu; příznak tím smaže.
+    pub fn take_recheck(&self) -> bool {
+        std::mem::take(&mut self.lock().recheck)
     }
 
     /// Kopie aktuálního stavu.
@@ -202,6 +215,7 @@ pub fn pick_and_cut(app: &AppHandle, from_menu: bool) {
                 Ok(None) => {
                     handle.state::<CutState>().cancel();
                     changed(&handle);
+                    recheck_if_deferred(&handle);
                 }
                 Err(_) => finish(
                     &handle,
@@ -266,7 +280,8 @@ pub fn recut_if_needed(app: &AppHandle, setup: &Setup) {
         }
     };
     if !app.state::<CutState>().try_begin() {
-        eprintln!("krájení už běží, znovunakrájení se přeskočí");
+        eprintln!("krájení už běží, sestava se zkontroluje znovu po jeho skončení");
+        app.state::<CutState>().defer_recheck();
         return;
     }
     eprintln!("{}", recut_line(&setup_name(setup), reason));
@@ -350,8 +365,26 @@ fn finish(app: &AppHandle, status: CutStatus, from_menu: bool) {
     let open = from_menu && opens_window(&status, &current_setup(app));
     app.state::<CutState>().finish(status);
     changed(app);
+    recheck_if_deferred(app);
     if open {
         open_window(app);
+    }
+}
+
+/// Když se během krájení přeskočilo znovunakrájení, přečte sestavu znovu v hlavním vlákně
+/// (`refresh`: nastaví řezy a případně znovu nakrájí). Smyčka nevznikne: příznak nastaví jen
+/// `recut_if_needed` během `Busy` a kontrola sama krájí jen mimo `Busy`.
+fn recheck_if_deferred(app: &AppHandle) {
+    if !app.state::<CutState>().take_recheck() {
+        return;
+    }
+    let handle = app.clone();
+    let result = app.run_on_main_thread(move || {
+        let mtm = MainThreadMarker::new().expect("run_on_main_thread běží v hlavním vlákně");
+        refresh(&handle, mtm);
+    });
+    if let Err(e) = result {
+        eprintln!("nová kontrola sestavy po krájení nejde naplánovat: {e}");
     }
 }
 
@@ -608,6 +641,33 @@ mod tests {
         assert!(state.try_begin());
         state.cancel();
         assert_eq!(state.get(), CutStatus::Idle);
+    }
+
+    #[test]
+    fn deferred_recheck_is_taken_once() {
+        let state = CutState::default();
+        assert!(state.try_begin());
+        state.defer_recheck();
+        state.finish(done(&[], None));
+        assert!(state.take_recheck());
+        assert!(!state.take_recheck());
+    }
+
+    #[test]
+    fn deferred_recheck_survives_cancel() {
+        let state = CutState::default();
+        assert!(state.try_begin());
+        state.defer_recheck();
+        state.cancel();
+        assert!(state.take_recheck());
+    }
+
+    #[test]
+    fn no_recheck_without_defer() {
+        let state = CutState::default();
+        assert!(state.try_begin());
+        state.finish(failed());
+        assert!(!state.take_recheck());
     }
 
     #[test]
