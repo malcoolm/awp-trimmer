@@ -168,3 +168,5 @@ projeví“ ověří okno pro rozestavení (#28).
 | 5 | totéž přerovnání udělám při ukončené aplikaci a aplikaci spustím | po spuštění se obrázek znovu nakrájí a pozadí sedí | |
 | 6 | zavřu notebook (sestava jen s Delly) a otevřu ho zpět | každá sestava má své pozadí a svůj `layout`; po návratu se nic znovu nekrájí | |
 | 7 | smažu původní soubor obrázku a zopakuji bod 3 | znovunakrájení funguje z kopie v `library/` | |
+| 8 | v okně vyberu velký obrázek (12000 px a víc) a během krájení změním rozlišení Dellu | po dokončení krájení log „sestava se zkontroluje znovu po jeho skončení“, pak „změnilo se rozlišení, obrázek se znovu nakrájí“ a pozadí sedí bez problému v okně | |
+| 9 | smažu soubor kopie obrázku v `library/` a změním rozlišení | okno ukáže „Obrázek se po změně displejů nepodařilo znovu nakrájet: sestava nemá obrázek v knihovně, vyberte obrázek znovu“; po výběru obrázku je vše v pořádku | |
