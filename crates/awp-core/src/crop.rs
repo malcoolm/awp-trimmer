@@ -153,6 +153,17 @@ pub fn source_rect(area: RectMm, crop: Crop, image: PixelSize, display: RectMm) 
     }
 }
 
+/// Celý obrázek `image` v mm pod displeji rozmístění `layout`, jak ho nakrájí krájení
+/// (výchozí výřez přes obrys všech displejů); `None` bez displejů.
+pub fn preview_rect(layout: &PhysicalLayout, image: PixelSize) -> Option<RectMm> {
+    let members = layout.displays.iter().map(|d| d.member.clone()).collect();
+    let area = continuous_area(layout, &members)?;
+    Some(image_rect_mm(
+        area,
+        default_crop(image, area.width / area.height),
+    ))
+}
+
 /// Celý obrázek v mm, když se výřez `crop` namapuje na oblast `area` (pro náhled v okně:
 /// část obrázku mimo výřez přesahuje oblast).
 pub fn image_rect_mm(area: RectMm, crop: Crop) -> RectMm {
@@ -224,6 +235,66 @@ mod tests {
 
     fn px(width: u32, height: u32) -> PixelSize {
         PixelSize { width, height }
+    }
+
+    fn two_side_by_side() -> PhysicalLayout {
+        use crate::layout::LayoutDisplay;
+        use crate::setup::SetupMember;
+        let display = |ordinal: u32, x: f64| LayoutDisplay {
+            member: SetupMember {
+                identities: Vec::new(),
+                ordinal,
+            },
+            rect: RectMm {
+                x,
+                y: 0.0,
+                width: 100.0,
+                height: 50.0,
+            },
+        };
+        PhysicalLayout {
+            displays: vec![display(0, 0.0), display(1, 100.0)],
+        }
+    }
+
+    #[test]
+    fn preview_rect_matching_aspect_is_outline() {
+        let rect = preview_rect(&two_side_by_side(), px(400, 100)).unwrap();
+        assert_eq!(
+            rect,
+            RectMm {
+                x: 0.0,
+                y: 0.0,
+                width: 200.0,
+                height: 50.0,
+            }
+        );
+    }
+
+    #[test]
+    fn preview_rect_taller_image_extends_vertically() {
+        let rect = preview_rect(&two_side_by_side(), px(400, 200)).unwrap();
+        assert!(
+            (rect.x).abs() < EPS && (rect.width - 200.0).abs() < EPS,
+            "{rect:?}"
+        );
+        assert!(
+            (rect.y + 25.0).abs() < EPS && (rect.height - 100.0).abs() < EPS,
+            "{rect:?}"
+        );
+    }
+
+    #[test]
+    fn preview_rect_of_empty_layout_is_none() {
+        assert_eq!(
+            preview_rect(
+                &PhysicalLayout {
+                    displays: Vec::new()
+                },
+                px(400, 200)
+            ),
+            None
+        );
     }
 
     #[test]
