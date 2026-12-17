@@ -153,6 +153,19 @@ pub fn source_rect(area: RectMm, crop: Crop, image: PixelSize, display: RectMm) 
     }
 }
 
+/// Celý obrázek v mm, když se výřez `crop` namapuje na oblast `area` (pro náhled v okně:
+/// část obrázku mimo výřez přesahuje oblast).
+pub fn image_rect_mm(area: RectMm, crop: Crop) -> RectMm {
+    let width = area.width / crop.width;
+    let height = area.height / crop.height;
+    RectMm {
+        x: area.x - crop.x * width,
+        y: area.y - crop.y * height,
+        width,
+        height,
+    }
+}
+
 /// Displej, na kterém by se obrázek zvětšoval: kolikrát je pixel zdroje větší než pixel
 /// displeje.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -211,6 +224,42 @@ mod tests {
 
     fn px(width: u32, height: u32) -> PixelSize {
         PixelSize { width, height }
+    }
+
+    #[test]
+    fn image_rect_for_full_crop_is_area() {
+        let area = RectMm {
+            x: 10.0,
+            y: 20.0,
+            width: 200.0,
+            height: 100.0,
+        };
+        assert_eq!(image_rect_mm(area, FULL), area);
+    }
+
+    #[test]
+    fn image_rect_extends_beyond_area() {
+        let area = RectMm {
+            x: 0.0,
+            y: 0.0,
+            width: 200.0,
+            height: 100.0,
+        };
+        let crop = Crop {
+            x: 0.25,
+            y: 0.0,
+            width: 0.5,
+            height: 1.0,
+        };
+        assert_eq!(
+            image_rect_mm(area, crop),
+            RectMm {
+                x: -100.0,
+                y: 0.0,
+                width: 400.0,
+                height: 100.0,
+            }
+        );
     }
 
     fn assert_crop(c: Crop, x: f64, y: f64, width: f64, height: f64) {

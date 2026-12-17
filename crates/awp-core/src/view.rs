@@ -2,10 +2,14 @@
 
 use serde::{Deserialize, Serialize};
 
+use std::collections::BTreeMap;
+
+use crate::cut::DEFAULT_GAP_MM;
 use crate::display::{PixelSize, Rotation, SizeMm};
+use crate::layout::{LayoutOutcome, PhysicalLayout, derive_layout, layout_for};
 use crate::setup::Setup;
 use crate::size::display_size_mm;
-use crate::store::setup_key;
+use crate::store::{Store, StoreError, is_plain_relative, setup_key};
 
 /// Název displeje bez názvu.
 const UNKNOWN_MONITOR: &str = "Neznámý monitor";
@@ -34,6 +38,48 @@ pub struct SetupView {
     pub known: bool,
     /// Proč pozadí sestavy nejde nastavit; `setup_view` vrací `None`, vyplní aplikace.
     pub problem: Option<String>,
+}
+
+/// Rozmístění aktuální sestavy pro okno (stůl s displeji).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LayoutView {
+    /// Klíč sestavy (`setup_key`); okno ho posílá zpět s rozmístěním k použití.
+    pub key: String,
+    /// Názvy displejů v pořadí `layout.displays`.
+    pub names: Vec<String>,
+    /// Uložené rozmístění, nebo odvozené, když uložené není nebo už neplatí.
+    pub layout: PhysicalLayout,
+    /// Rozmístění odvozené ze systémového uspořádání („Podle systému“).
+    pub system: PhysicalLayout,
+    /// Zda je `layout` uložené u sestavy.
+    pub saved: bool,
+    /// Rozměr kopie obrázku sestavy v knihovně (pro výřez); `None` bez obrázku.
+    pub image: Option<PixelSize>,
+}
+
+/// Rozmístění sestavy `setup` pro okno.
+pub fn layout_view(store: &Store, setup: &Setup) -> Result<LayoutView, StoreError> {
+    let state = store.load()?;
+    let stored = state.find(&setup.id());
+    let stored_layout = stored.and_then(|s| s.layout.as_ref());
+    let (layout, outcome) = layout_for(setup, stored_layout, DEFAULT_GAP_MM, &BTreeMap::new());
+    let image = stored
+        .and_then(|s| s.image.as_deref())
+        .filter(|image| is_plain_relative(image))
+        .and_then(|image| image::image_dimensions(store.absolute(image)).ok())
+        .map(|(width, height)| PixelSize { width, height });
+    Ok(LayoutView {
+        key: setup_key(&setup.id()),
+        names: setup
+            .displays
+            .iter()
+            .map(|d| display_name(&d.display.name))
+            .collect(),
+        layout: layout.layout,
+        system: derive_layout(setup, DEFAULT_GAP_MM, &BTreeMap::new()),
+        saved: stored_layout.is_some() && outcome == LayoutOutcome::Reused,
+        image,
+    })
 }
 
 /// Stav krájení obrázku z menu, sdílený s uživatelským rozhraním.
@@ -212,6 +258,114 @@ mod tests {
             displays: Vec::new(),
             known: true,
             problem: problem.map(String::from),
+        }
+    }
+
+    mod layout_view {
+        use std::collections::BTreeMap;
+        use std::path::{Path, PathBuf};
+
+        use super::super::*;
+        use crate::cut::{DEFAULT_GAP_MM, cut_for_setup, recut};
+        use crate::fixtures::{DELL_L, DELL_R, dell, pattern, png_bytes};
+        use crate::layout::derive_layout;
+        use crate::store::Store;
+
+        fn two_dells() -> Setup {
+            Setup::from_displays(&[dell(1, DELL_L, 0.0, 0.0), dell(2, DELL_R, 1920.0, 0.0)])
+        }
+
+        fn image_file(dir: &Path) -> PathBuf {
+            let path = dir.join("a.png");
+            std::fs::write(&path, png_bytes(&pattern(400, 100), None)).unwrap();
+            path
+        }
+
+        fn cut(dir: &Path, setup: &Setup) -> Store {
+            let store = Store::new(dir.join("store"));
+            cut_for_setup(&store, setup, &image_file(dir), DEFAULT_GAP_MM).unwrap();
+            store
+        }
+
+        fn derived(setup: &Setup) -> PhysicalLayout {
+            derive_layout(setup, DEFAULT_GAP_MM, &BTreeMap::new())
+        }
+
+        #[test]
+        fn layout_view_of_unknown_setup() {
+            let tmp = tempfile::tempdir().unwrap();
+            let store = Store::new(tmp.path().join("store"));
+            let setup = two_dells();
+            let view = layout_view(&store, &setup).unwrap();
+            assert_eq!(view.key, setup_key(&setup.id()));
+            assert!(!view.saved);
+            assert_eq!(view.image, None);
+            assert_eq!(view.layout, derived(&setup));
+            assert_eq!(view.system, derived(&setup));
+        }
+
+        #[test]
+        fn layout_view_after_cut_is_saved() {
+            let tmp = tempfile::tempdir().unwrap();
+            let setup = two_dells();
+            let store = cut(tmp.path(), &setup);
+            let view = layout_view(&store, &setup).unwrap();
+            assert!(view.saved);
+            assert_eq!(
+                view.image,
+                Some(PixelSize {
+                    width: 400,
+                    height: 100
+                })
+            );
+            assert_eq!(view.names, ["Displej 1", "Displej 2"]);
+        }
+
+        #[test]
+        fn layout_view_without_stored_layout_is_unsaved() {
+            let tmp = tempfile::tempdir().unwrap();
+            let setup = two_dells();
+            let store = cut(tmp.path(), &setup);
+            store.update(|s| s.setups[0].layout = None).unwrap();
+            let view = layout_view(&store, &setup).unwrap();
+            assert!(!view.saved);
+            assert!(view.image.is_some());
+        }
+
+        #[test]
+        fn layout_view_keeps_custom_layout() {
+            let tmp = tempfile::tempdir().unwrap();
+            let setup = two_dells();
+            let store = cut(tmp.path(), &setup);
+            let mut custom = derived(&setup);
+            custom.displays[1].rect.x += 40.0;
+            recut(&store, &setup, Some(custom.clone()), DEFAULT_GAP_MM).unwrap();
+            let view = layout_view(&store, &setup).unwrap();
+            assert_eq!(view.layout, custom);
+            assert_eq!(view.system, derived(&setup));
+            assert!(view.saved);
+        }
+
+        #[test]
+        fn layout_view_missing_copy_has_no_image() {
+            let tmp = tempfile::tempdir().unwrap();
+            let setup = two_dells();
+            let store = cut(tmp.path(), &setup);
+            let image = store.load().unwrap().setups[0].image.clone().unwrap();
+            std::fs::remove_file(store.absolute(&image)).unwrap();
+            assert_eq!(layout_view(&store, &setup).unwrap().image, None);
+        }
+
+        #[test]
+        fn layout_view_mirrored_setup() {
+            let tmp = tempfile::tempdir().unwrap();
+            let store = Store::new(tmp.path().join("store"));
+            let mut left = dell(2, DELL_L, -1080.0, -1080.0);
+            left.mirror_of = Some(3);
+            let setup = Setup::from_displays(&[left, dell(3, DELL_R, 840.0, -1080.0)]);
+            let view = layout_view(&store, &setup).unwrap();
+            assert_eq!(view.names.len(), 1);
+            assert_eq!(view.layout.displays.len(), 1);
         }
     }
 
