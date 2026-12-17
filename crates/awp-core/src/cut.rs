@@ -13,7 +13,7 @@ use crate::layout::{LayoutOutcome, PhysicalLayout, StoredLayout, layout_for};
 use crate::library;
 use crate::setup::{Setup, SetupId, SetupMember};
 use crate::slice::{SliceError, decode_image, save_png, slice};
-use crate::store::{Store, StoreError, StoredSetup, StoredSlice, is_plain_relative};
+use crate::store::{State, Store, StoreError, StoredSetup, StoredSlice, is_plain_relative};
 use crate::view::display_name;
 
 /// Výchozí mezera mezi displeji v mm.
@@ -81,6 +81,7 @@ pub fn recut(
     if let Some(layout) = &layout {
         validate_layout(setup, layout)?;
     }
+    // Jeden snímek stavu pro kopii obrázku i uložené rozmístění.
     let state = store.load()?;
     let image = state
         .find(&setup.id())
@@ -98,7 +99,15 @@ pub fn recut(
         bytes: &bytes,
         library_file: Some(image),
     };
-    cut_with(store, setup, source, layout, default_gap_mm, now_run()?)
+    cut_with(
+        store,
+        &state,
+        setup,
+        source,
+        layout,
+        default_gap_mm,
+        now_run()?,
+    )
 }
 
 /// Proč je potřeba sestavu znovu nakrájet.
@@ -148,11 +157,13 @@ fn cut_at(
     run: u128,
 ) -> Result<CutResult, CutError> {
     let bytes = std::fs::read(image).map_err(SliceError::Read)?;
+    // Nečitelný stav má selhat dřív, než se cokoli zapíše.
+    let state = store.load()?;
     let source = Source {
         bytes: &bytes,
         library_file: None,
     };
-    cut_with(store, setup, source, None, default_gap_mm, run)
+    cut_with(store, &state, setup, source, None, default_gap_mm, run)
 }
 
 /// Zdroj krájení: obsah obrázku a jeho kopie v knihovně (`None`: nový obrázek, kopie se
@@ -183,10 +194,11 @@ fn validate_layout(setup: &Setup, layout: &PhysicalLayout) -> Result<(), CutErro
     }
 }
 
-/// Společná cesta krájení: rozmístění (zadané, jinak `layout_for`), výřez, řezy, kopie
-/// v knihovně a záznam s rozmístěním přes `Store::update`.
+/// Společná cesta krájení: rozmístění (zadané, jinak `layout_for` nad `state`), výřez, řezy,
+/// kopie v knihovně a záznam s rozmístěním přes `Store::update`.
 fn cut_with(
     store: &Store,
+    state: &State,
     setup: &Setup,
     source: Source<'_>,
     layout: Option<PhysicalLayout>,
@@ -194,8 +206,6 @@ fn cut_with(
     run: u128,
 ) -> Result<CutResult, CutError> {
     let loaded = decode_image(source.bytes)?;
-    // Nečitelný stav má selhat dřív, než se cokoli zapíše.
-    let state = store.load()?;
     let layout = match layout {
         Some(layout) => layout,
         None => {
@@ -733,6 +743,28 @@ mod tests {
         let img = image_file(tmp, "a.png", 400, 100);
         cut_for_setup(&store, &two_dells(), &img, DEFAULT_GAP_MM).unwrap();
         store
+    }
+
+    #[test]
+    fn recut_after_resolution_change_keeps_layout() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = cut_two_dells(tmp.path());
+        let moved = moved_layout(&two_dells());
+        recut(&store, &two_dells(), Some(moved.clone()), DEFAULT_GAP_MM).unwrap();
+        let hidpi = two_dells_hidpi();
+        recut(&store, &hidpi, None, DEFAULT_GAP_MM).unwrap();
+        let rec = record_of(&store, &hidpi);
+        assert_eq!(rec.layout.unwrap().layout, moved);
+        for s in &rec.slices {
+            assert_eq!(
+                s.pixel_size,
+                PixelSize {
+                    width: 2560,
+                    height: 1440
+                }
+            );
+        }
+        assert_eq!(recut_reason(&store, &hidpi).unwrap(), None);
     }
 
     #[test]
