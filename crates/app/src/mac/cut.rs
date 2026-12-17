@@ -5,9 +5,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
-use awp_core::cut::{
-    CutError, CutResult, DEFAULT_GAP_MM, RecutReason, cut_for_setup, recut, recut_reason,
-};
+use awp_core::cut::{CutResult, DEFAULT_GAP_MM, RecutReason, cut_for_setup, recut, recut_reason};
 use awp_core::setup::Setup;
 use awp_core::store::{Store, setup_key};
 use awp_core::view::{CutStatus, SetupView, setup_name};
@@ -238,7 +236,7 @@ fn prepare(app: &AppHandle, path: PathBuf, from_menu: bool) {
         match awp_macos::displays(mtm) {
             Ok(displays) => {
                 let job = move |store: &Store, setup: &Setup| {
-                    cut_for_setup(store, setup, &path, DEFAULT_GAP_MM)
+                    cut_for_setup(store, setup, &path, DEFAULT_GAP_MM).map_err(|e| e.to_string())
                 };
                 spawn_cut(&handle, Setup::from_displays(&displays), job, from_menu);
             }
@@ -252,6 +250,12 @@ fn prepare(app: &AppHandle, path: PathBuf, from_menu: bool) {
         let status = CutStatus::Failed(format!("krájení nejde naplánovat: {e}"));
         finish(app, status, from_menu);
     }
+}
+
+/// Text selhání automatického znovunakrájení: uživatel ho sám nespustil, musí z něj poznat,
+/// odkud se vzalo.
+fn recut_failure(error: &str) -> String {
+    format!("Obrázek se po změně displejů nepodařilo znovu nakrájet: {error}")
 }
 
 /// Řádek logu pro automatické znovunakrájení sestavy `setup_name`.
@@ -286,7 +290,9 @@ pub fn recut_if_needed(app: &AppHandle, setup: &Setup) {
     }
     eprintln!("{}", recut_line(&setup_name(setup), reason));
     changed(app);
-    let job = |store: &Store, setup: &Setup| recut(store, setup, None, DEFAULT_GAP_MM);
+    let job = |store: &Store, setup: &Setup| {
+        recut(store, setup, None, DEFAULT_GAP_MM).map_err(|e| recut_failure(&e.to_string()))
+    };
     spawn_cut(app, setup.clone(), job, false);
 }
 
@@ -294,7 +300,7 @@ pub fn recut_if_needed(app: &AppHandle, setup: &Setup) {
 fn spawn_cut(
     app: &AppHandle,
     setup: Setup,
-    job: impl FnOnce(&Store, &Setup) -> Result<CutResult, CutError> + Send + 'static,
+    job: impl FnOnce(&Store, &Setup) -> Result<CutResult, String> + Send + 'static,
     from_menu: bool,
 ) {
     let handle = app.clone();
@@ -304,7 +310,7 @@ fn spawn_cut(
             let result = match &handle.state::<AppStore>().0 {
                 // Panika při krájení (třeba v dekodéru obrázku) nesmí nechat stav `Busy`.
                 Some(store) => match catch_unwind(AssertUnwindSafe(|| job(store, &setup))) {
-                    Ok(result) => result.map_err(|e| e.to_string()),
+                    Ok(result) => result,
                     Err(_) => Err("krájení skončilo nečekanou chybou".to_string()),
                 },
                 None => Err(NO_STORE.to_string()),
@@ -453,6 +459,14 @@ mod tests {
             known: true,
             problem: problem.map(str::to_string),
         })
+    }
+
+    #[test]
+    fn recut_failure_says_it_was_automatic() {
+        assert_eq!(
+            recut_failure("chyba"),
+            "Obrázek se po změně displejů nepodařilo znovu nakrájet: chyba"
+        );
     }
 
     #[test]

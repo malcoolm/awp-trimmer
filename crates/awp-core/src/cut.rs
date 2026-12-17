@@ -69,7 +69,8 @@ pub fn cut_for_setup(
 
 /// Znovu nakrájí obrázek sestavy z kopie v knihovně. S `Some` krájí podle zadaného
 /// rozmístění a uloží ho, s `None` podle uloženého (`layout_for`). Sestava bez kopie
-/// v knihovně (nebo neznámá) je `CutError::NoImage`. Zápis je vše, nebo nic jako
+/// v knihovně (neznámá, nakrájená mimo aplikaci, nebo se smazanou kopií) je
+/// `CutError::NoImage`. Zápis je vše, nebo nic jako
 /// u `cut_for_setup`.
 pub fn recut(
     store: &Store,
@@ -88,7 +89,11 @@ pub fn recut(
     if !is_plain_relative(&image) {
         return Err(StoreError::InvalidPath(image).into());
     }
-    let bytes = std::fs::read(store.absolute(&image)).map_err(SliceError::Read)?;
+    // Smazaná kopie v knihovně: stejně jako bez kopie je potřeba vybrat obrázek znovu.
+    let bytes = std::fs::read(store.absolute(&image)).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => CutError::NoImage,
+        _ => SliceError::Read(e).into(),
+    })?;
     let source = Source {
         bytes: &bytes,
         library_file: Some(image),
@@ -630,7 +635,7 @@ mod tests {
         let before = std::fs::read(store.root().join("state.json")).unwrap();
         let files = pngs_in(&setup_dir(&store, &setup));
         let err = recut(&store, &setup, None, DEFAULT_GAP_MM).unwrap_err();
-        assert!(matches!(err, CutError::Image(SliceError::Read(_))));
+        assert!(matches!(err, CutError::NoImage), "{err}");
         assert_eq!(
             std::fs::read(store.root().join("state.json")).unwrap(),
             before
