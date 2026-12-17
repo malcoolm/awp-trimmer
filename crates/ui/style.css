@@ -32,6 +32,91 @@ td {
   color: color-mix(in srgb, currentColor 75%, transparent);
 }
 
+.stul {
+  position: relative;
+  margin: 0.5rem 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  outline: none;
+  user-select: none;
+  touch-action: none;
+}
+
+.stul:focus-visible {
+  box-shadow: 0 0 0 2px #2f7cf6;
+}
+
+.stul .obrazek {
+  position: absolute;
+  background-size: 100% 100%;
+  opacity: 0.3;
+  pointer-events: none;
+}
+
+.displej {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid #1c1c1e;
+  border-radius: 3px;
+  background-color: #2c2c2e;
+  background-repeat: no-repeat;
+  cursor: grab;
+}
+
+.displej:active {
+  cursor: grabbing;
+}
+
+.displej.bez-obrazku {
+  background-color: color-mix(in srgb, currentColor 25%, transparent);
+  border-color: color-mix(in srgb, currentColor 40%, transparent);
+  cursor: default;
+}
+
+.displej.vybrany {
+  border-color: #2f7cf6;
+  z-index: 1;
+}
+
+.displej.prekryv {
+  border-color: #c0392b;
+  box-shadow: inset 0 0 0 999px rgba(192, 57, 43, 0.35);
+}
+
+.displej .jmeno {
+  position: absolute;
+  left: 4px;
+  bottom: 3px;
+  padding: 0 4px;
+  border-radius: 3px;
+  font-size: 0.7rem;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.55);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.ovladani {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.ovladani .poloha {
+  flex: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+details {
+  margin-top: 1rem;
+}
+
+summary {
+  cursor: pointer;
+  margin-bottom: 0.5rem;
+}
+
 .chyba {
   color: #c0392b;
 }

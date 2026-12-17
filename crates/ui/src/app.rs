@@ -1,9 +1,10 @@
 //! Kořenová komponenta: název sestavy, tlačítko pro krájení obrázku s výsledkem,
-//! u neznámé sestavy nápověda, a tabulka displejů.
+//! u neznámé sestavy nápověda, stůl s displeji a pod „Podrobnostmi“ tabulka displejů.
 
 use awp_core::view::{CutStatus, DisplayView, SetupView};
 use leptos::prelude::*;
 
+use crate::stul::{Nacteno, Stul, Uprava};
 use crate::tauri;
 
 #[component]
@@ -15,6 +16,24 @@ pub fn App() -> impl IntoView {
     // Chyba příkazu `vybrat_obrazek`; žije tady, aby ji nesmazalo nové načtení sestavy
     // (komponenty pod `Transition` se při něm vytvoří znovu).
     let selhani = RwSignal::new(None::<String>);
+    // Neuložené úpravy rozmístění; ze stejného důvodu žijí tady.
+    let uprava = RwSignal::new(None::<Uprava>);
+    // Adresa posledního náhledu, aby šla po načtení nového uvolnit.
+    let posledni_url = StoredValue::new(None::<String>);
+    let rozmisteni = LocalResource::new(move || async move {
+        let view = tauri::rozmisteni_sestavy().await?;
+        let nahled = match view.image {
+            Some(_) => tauri::nahled_obrazku(&view.key).await.map(Some),
+            None => Ok(None),
+        };
+        let nova = nahled.as_ref().ok().and_then(Option::clone);
+        if let Some(stara) = std::mem::replace(&mut *posledni_url.write_value(), nova) {
+            tauri::uvolnit_url(&stara);
+        }
+        uprava.update(|u| *u = Some(Uprava::navazat(u.take(), &view)));
+        Ok::<_, String>(Nacteno { view, nahled })
+    });
+    tauri::on_setup_changed(move || rozmisteni.refetch());
 
     view! {
         <Transition fallback=|| view! { <p>"Načítám…"</p> }>
@@ -22,7 +41,10 @@ pub fn App() -> impl IntoView {
                 sestava
                     .get()
                     .map(|vysledek| match vysledek {
-                        Ok(sestava) => view! { <Sestava sestava krajeni selhani /> }.into_any(),
+                        Ok(sestava) => {
+                            view! { <Sestava sestava krajeni selhani rozmisteni uprava /> }
+                                .into_any()
+                        }
                         Err(text) => view! { <p class="chyba">{text}</p> }.into_any(),
                     })
             }}
@@ -35,8 +57,19 @@ fn Sestava(
     sestava: SetupView,
     krajeni: LocalResource<Result<CutStatus, String>>,
     selhani: RwSignal<Option<String>>,
+    rozmisteni: LocalResource<Result<Nacteno, String>>,
+    uprava: RwSignal<Option<Uprava>>,
 ) -> impl IntoView {
     let klic = sestava.key.clone();
+    let stul = move || {
+        rozmisteni.get().map(|vysledek| match vysledek {
+            Ok(nacteno) => view! { <Stul nacteno uprava krajeni /> }.into_any(),
+            Err(text) => {
+                view! { <p class="chyba">{format!("Rozmístění nejde načíst: {text}")}</p> }
+                    .into_any()
+            }
+        })
+    };
     let problem = {
         let sestava = sestava.clone();
         move || {
@@ -59,7 +92,10 @@ fn Sestava(
                 }
             })}
         <Krajeni krajeni selhani klic />
-        <table>
+        {stul}
+        <details>
+            <summary>"Podrobnosti"</summary>
+            <table>
             <thead>
                 <tr>
                     <th>"Displej"</th>
@@ -72,7 +108,8 @@ fn Sestava(
             <tbody>
                 {sestava.displays.into_iter().map(|d| view! { <Radek displej=d /> }).collect_view()}
             </tbody>
-        </table>
+            </table>
+        </details>
     }
 }
 

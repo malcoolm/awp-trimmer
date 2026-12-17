@@ -1,13 +1,18 @@
 //! Most na Tauri (`app.withGlobalTauri: true`): `window.__TAURI__.core.invoke`
 //! a `window.__TAURI__.event.listen`.
 
-use awp_core::view::{CutStatus, SetupView};
+use awp_core::layout::PhysicalLayout;
+use awp_core::view::{CutStatus, LayoutView, SetupView};
+use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
 extern "C" {
     #[wasm_bindgen(js_namespace = ["window", "__TAURI__", "core"], js_name = invoke, catch)]
     async fn invoke(cmd: &str) -> Result<JsValue, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["window", "__TAURI__", "core"], js_name = invoke, catch)]
+    async fn invoke_with(cmd: &str, args: JsValue) -> Result<JsValue, JsValue>;
 
     #[wasm_bindgen(js_namespace = ["window", "__TAURI__", "event"], js_name = listen, catch)]
     async fn listen(event: &str, handler: &Closure<dyn Fn(JsValue)>) -> Result<JsValue, JsValue>;
@@ -36,6 +41,61 @@ pub async fn vybrat_obrazek() -> Result<(), String> {
 pub async fn stav_krajeni() -> Result<CutStatus, String> {
     let hodnota = invoke("stav_krajeni").await.map_err(|e| chyba(&e))?;
     serde_wasm_bindgen::from_value(hodnota).map_err(|e| e.to_string())
+}
+
+/// Argumenty příkazu jako prostý objekt JavaScriptu.
+fn args(value: &impl Serialize) -> Result<JsValue, String> {
+    value
+        .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+        .map_err(|e| e.to_string())
+}
+
+/// Příkaz `rozmisteni_sestavy`: rozmístění právě připojené sestavy, nebo text chyby.
+pub async fn rozmisteni_sestavy() -> Result<LayoutView, String> {
+    let hodnota = invoke("rozmisteni_sestavy").await.map_err(|e| chyba(&e))?;
+    serde_wasm_bindgen::from_value(hodnota).map_err(|e| e.to_string())
+}
+
+#[derive(Serialize)]
+struct Klic<'a> {
+    key: &'a str,
+}
+
+/// Příkaz `nahled_obrazku`: náhled obrázku sestavy `key` jako adresa `blob:` (uvolní ji
+/// `uvolnit_url`), nebo text chyby.
+pub async fn nahled_obrazku(key: &str) -> Result<String, String> {
+    let hodnota = invoke_with("nahled_obrazku", args(&Klic { key })?)
+        .await
+        .map_err(|e| chyba(&e))?;
+    let bajty = js_sys::Uint8Array::new(&hodnota);
+    let casti = js_sys::Array::of1(&bajty);
+    let typ = web_sys::BlobPropertyBag::new();
+    typ.set_type("image/jpeg");
+    let blob = web_sys::Blob::new_with_u8_array_sequence_and_options(&casti, &typ)
+        .map_err(|e| chyba(&e))?;
+    web_sys::Url::create_object_url_with_blob(&blob).map_err(|e| chyba(&e))
+}
+
+/// Uvolní adresu `blob:` z `nahled_obrazku`.
+pub fn uvolnit_url(url: &str) {
+    if let Err(e) = web_sys::Url::revoke_object_url(url) {
+        leptos::logging::error!("uvolnění náhledu selhalo: {}", chyba(&e));
+    }
+}
+
+#[derive(Serialize)]
+struct Pouziti<'a> {
+    key: &'a str,
+    layout: &'a PhysicalLayout,
+}
+
+/// Příkaz `pouzit_rozmisteni`: uloží rozmístění sestavy `key` a nakrájí podle něj obrázek
+/// na pozadí (výsledek hlásí událost `krajeni-zmeneno`).
+pub async fn pouzit_rozmisteni(key: &str, layout: &PhysicalLayout) -> Result<(), String> {
+    invoke_with("pouzit_rozmisteni", args(&Pouziti { key, layout })?)
+        .await
+        .map(|_| ())
+        .map_err(|e| chyba(&e))
 }
 
 /// Zavolá `f` při každé události `event` a jednou hned po úspěšné registraci posluchače
