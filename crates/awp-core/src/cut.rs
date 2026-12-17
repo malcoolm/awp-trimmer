@@ -10,7 +10,7 @@ use crate::adjacency::adjacencies;
 use crate::arrange::{normalized, overlaps};
 use crate::crop::{continuous_area, default_crop, low_resolution};
 use crate::display::PixelSize;
-use crate::layout::{LayoutOutcome, PhysicalLayout, StoredLayout, layout_for};
+use crate::layout::{LayoutOutcome, PhysicalLayout, StoredLayout, layout_for, same_sizes};
 use crate::library;
 use crate::setup::{Setup, SetupId, SetupMember};
 use crate::slice::{SliceError, decode_image, save_png, slice};
@@ -175,7 +175,7 @@ struct Source<'a> {
 }
 
 /// Zadané rozmístění musí mít stejné členy ve stejném pořadí jako sestava, konečné rozměry
-/// s kladnou šířkou i výškou a displeje se nesmí překrývat.
+/// s kladnou šířkou i výškou odpovídající displejům sestavy a displeje se nesmí překrývat.
 fn validate_layout(setup: &Setup, layout: &PhysicalLayout) -> Result<(), CutError> {
     let valid = setup.displays.len() == layout.displays.len()
         && setup.displays.iter().zip(&layout.displays).all(|(d, l)| {
@@ -188,7 +188,7 @@ fn validate_layout(setup: &Setup, layout: &PhysicalLayout) -> Result<(), CutErro
                 && r.width > 0.0
                 && r.height > 0.0
         });
-    if valid && overlaps(layout).is_empty() {
+    if valid && same_sizes(setup, layout, &BTreeMap::new()) && overlaps(layout).is_empty() {
         Ok(())
     } else {
         Err(CutError::InvalidLayout)
@@ -728,6 +728,16 @@ mod tests {
             std::fs::read(store.root().join("state.json")).unwrap(),
             before
         );
+    }
+
+    #[test]
+    fn recut_rejects_layout_with_other_sizes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = cut_two_dells(tmp.path());
+        let mut resized = moved_layout(&two_dells());
+        resized.displays[0].rect.height *= 1.5;
+        let err = recut(&store, &two_dells(), Some(resized), DEFAULT_GAP_MM).unwrap_err();
+        assert!(matches!(err, CutError::InvalidLayout), "{err}");
     }
 
     #[test]

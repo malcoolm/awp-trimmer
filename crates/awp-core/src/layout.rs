@@ -97,7 +97,7 @@ fn same_members(setup: &Setup, layout: &PhysicalLayout) -> bool {
 }
 
 /// Velikosti displejů v mm odpovídají uloženému rozložení (tolerance 1 %).
-fn same_sizes(
+pub(crate) fn same_sizes(
     setup: &Setup,
     layout: &PhysicalLayout,
     diagonals: &BTreeMap<SetupMember, f64>,
