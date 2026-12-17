@@ -53,6 +53,13 @@ pub struct PixelSize {
     pub height: u32,
 }
 
+/// Pro texty pro uživatele: „3024 × 1964“.
+impl std::fmt::Display for PixelSize {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} × {}", self.width, self.height)
+    }
+}
+
 /// Fyzický rozměr v milimetrech.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct SizeMm {

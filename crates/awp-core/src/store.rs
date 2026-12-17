@@ -85,7 +85,7 @@ pub enum StoreError {
     InvalidPath(String),
     #[error("soubor řezu neexistuje: {0}")]
     MissingFile(PathBuf),
-    #[error("řez {file} má rozlišení {actual:?}, displej má {expected:?}")]
+    #[error("řez {} má rozlišení {actual}, displej má {expected}", file.display())]
     SizeMismatch {
         file: PathBuf,
         expected: PixelSize,
@@ -708,6 +708,11 @@ mod tests {
         }
         let err = store.assignments(&setup, &stored).unwrap_err();
         assert!(matches!(err, StoreError::SizeMismatch { .. }));
+        let text = err.to_string();
+        assert!(
+            text.ends_with("má rozlišení 1920 × 1080, displej má 3024 × 1964"),
+            "{text}"
+        );
     }
 
     #[test]
