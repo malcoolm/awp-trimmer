@@ -57,6 +57,8 @@ pub enum CutStatus {
     },
     /// Krájení selhalo; text je důvod.
     Failed(String),
+    /// Automatické znovunakrájení po změně displejů selhalo; text je důvod.
+    RecutFailed(String),
 }
 
 /// Jedno hlášení o výsledku krájení pro okno: text a zda jde o chybu (jinak nápovědu).
@@ -88,6 +90,9 @@ impl CutStatus {
                     "Obrázek nejde nakrájet: {reason}"
                 ))]
             }
+            Self::RecutFailed(reason) => vec![CutNotice::error(format!(
+                "Obrázek se po změně displejů nepodařilo znovu nakrájet: {reason}"
+            ))],
             Self::Done {
                 setup, setup_key, ..
             } if setup_key != current_key => vec![CutNotice::hint(format!(
@@ -221,6 +226,16 @@ mod tests {
         assert_eq!(
             CutStatus::Failed("x".into()).notices(CUT_KEY),
             vec![CutNotice::error("Obrázek nejde nakrájet: x".into())]
+        );
+    }
+
+    #[test]
+    fn notices_recut_failed_is_error() {
+        assert_eq!(
+            CutStatus::RecutFailed("x".into()).notices(CUT_KEY),
+            vec![CutNotice::error(
+                "Obrázek se po změně displejů nepodařilo znovu nakrájet: x".into()
+            )]
         );
     }
 

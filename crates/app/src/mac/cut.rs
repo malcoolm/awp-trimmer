@@ -238,7 +238,8 @@ fn prepare(app: &AppHandle, path: PathBuf, from_menu: bool) {
                 let job = move |store: &Store, setup: &Setup| {
                     cut_for_setup(store, setup, &path, DEFAULT_GAP_MM).map_err(|e| e.to_string())
                 };
-                spawn_cut(&handle, Setup::from_displays(&displays), job, from_menu);
+                let setup = Setup::from_displays(&displays);
+                spawn_cut(&handle, setup, job, from_menu, CutStatus::Failed);
             }
             Err(e) => {
                 let status = CutStatus::Failed(format!("displeje nejde přečíst: {e}"));
@@ -250,12 +251,6 @@ fn prepare(app: &AppHandle, path: PathBuf, from_menu: bool) {
         let status = CutStatus::Failed(format!("krájení nejde naplánovat: {e}"));
         finish(app, status, from_menu);
     }
-}
-
-/// Text selhání automatického znovunakrájení: uživatel ho sám nespustil, musí z něj poznat,
-/// odkud se vzalo.
-fn recut_failure(error: &str) -> String {
-    format!("Obrázek se po změně displejů nepodařilo znovu nakrájet: {error}")
 }
 
 /// Řádek logu pro automatické znovunakrájení sestavy `setup_name`.
@@ -307,18 +302,20 @@ pub fn recut_if_needed(app: &AppHandle, setup: &Setup) -> bool {
     eprintln!("{}", recut_line(&setup_name(setup), reason));
     changed(app);
     let job = |store: &Store, setup: &Setup| {
-        recut(store, setup, None, DEFAULT_GAP_MM).map_err(|e| recut_failure(&e.to_string()))
+        recut(store, setup, None, DEFAULT_GAP_MM).map_err(|e| e.to_string())
     };
-    spawn_cut(app, setup.clone(), job, false);
+    spawn_cut(app, setup.clone(), job, false, CutStatus::RecutFailed);
     true
 }
 
-/// Spustí krájení `job` ve vedlejším vlákně a výsledek předá do hlavního vlákna.
+/// Spustí krájení `job` ve vedlejším vlákně a výsledek předá do hlavního vlákna. `failed`
+/// udělá z textu chyby výsledný stav (krájení z okna a menu, nebo automatické).
 fn spawn_cut(
     app: &AppHandle,
     setup: Setup,
     job: impl FnOnce(&Store, &Setup) -> Result<CutResult, String> + Send + 'static,
     from_menu: bool,
+    failed: fn(String) -> CutStatus,
 ) {
     let handle = app.clone();
     let spawned = std::thread::Builder::new()
@@ -336,15 +333,15 @@ fn spawn_cut(
             let scheduled = handle.run_on_main_thread(move || {
                 let mtm =
                     MainThreadMarker::new().expect("run_on_main_thread běží v hlavním vlákně");
-                complete(&main, mtm, &setup, result, from_menu);
+                complete(&main, mtm, &setup, result, from_menu, failed);
             });
             if let Err(e) = scheduled {
-                let status = CutStatus::Failed(format!("výsledek krájení nejde předat: {e}"));
+                let status = failed(format!("výsledek krájení nejde předat: {e}"));
                 finish(&handle, status, from_menu);
             }
         });
     if let Err(e) = spawned {
-        let status = CutStatus::Failed(format!("krájení nejde spustit: {e}"));
+        let status = failed(format!("krájení nejde spustit: {e}"));
         finish(app, status, from_menu);
     }
 }
@@ -357,10 +354,11 @@ fn complete(
     setup: &Setup,
     result: Result<CutResult, String>,
     from_menu: bool,
+    failed: fn(String) -> CutStatus,
 ) {
     let cut = match result {
         Ok(cut) => cut,
-        Err(text) => return finish(app, CutStatus::Failed(text), from_menu),
+        Err(text) => return finish(app, failed(text), from_menu),
     };
     refresh(app, mtm);
     if let Some(store) = &app.state::<AppStore>().0 {
@@ -382,8 +380,10 @@ fn current_setup(app: &AppHandle) -> Result<SetupView, String> {
 /// Zapíše výsledek krájení, chybu vypíše na stderr, obnoví menu, oznámí změnu oknu a při
 /// krájení z menu případně otevře okno.
 fn finish(app: &AppHandle, status: CutStatus, from_menu: bool) {
-    if let CutStatus::Failed(text) = &status {
-        eprintln!("krájení selhalo: {text}");
+    match &status {
+        CutStatus::Failed(text) => eprintln!("krájení selhalo: {text}"),
+        CutStatus::RecutFailed(text) => eprintln!("znovunakrájení selhalo: {text}"),
+        _ => {}
     }
     let open = from_menu && opens_window(&status, &current_setup(app));
     app.state::<CutState>().finish(status);
@@ -485,14 +485,6 @@ mod tests {
         assert_eq!(while_recutting(view.clone(), false), view);
         let unreadable: Result<SetupView, String> = Err("displeje".to_string());
         assert_eq!(while_recutting(unreadable.clone(), true), unreadable);
-    }
-
-    #[test]
-    fn recut_failure_says_it_was_automatic() {
-        assert_eq!(
-            recut_failure("chyba"),
-            "Obrázek se po změně displejů nepodařilo znovu nakrájet: chyba"
-        );
     }
 
     #[test]
