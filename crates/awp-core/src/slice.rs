@@ -72,6 +72,29 @@ impl ImageKind {
     }
 }
 
+/// Rozměr obrázku po použití orientace z EXIF (jako po `decode_image`), jen z hlavičky.
+pub fn image_size(path: &Path) -> Result<PixelSize, SliceError> {
+    let reader = ImageReader::open(path)?.with_guessed_format()?;
+    let mut decoder = reader.into_decoder().map_err(decode_error)?;
+    let (width, height) = decoder.dimensions();
+    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    let swapped = matches!(
+        orientation,
+        Orientation::Rotate90
+            | Orientation::Rotate270
+            | Orientation::Rotate90FlipH
+            | Orientation::Rotate270FlipH
+    );
+    Ok(if swapped {
+        PixelSize {
+            width: height,
+            height: width,
+        }
+    } else {
+        PixelSize { width, height }
+    })
+}
+
 /// Dekóduje obrázek JPEG, PNG nebo WebP z načtených bajtů souboru podle obsahu (ne přípony),
 /// použije orientaci z EXIF (poškozený EXIF se přeskočí) a vrátí RGB (průhlednost složená na
 /// černou) s barevným profilem.
@@ -325,7 +348,7 @@ mod tests {
     use image::{ExtendedColorType, ImageEncoder, Rgb, RgbImage, Rgba, RgbaImage};
 
     use super::*;
-    use crate::fixtures::{pattern, png_bytes};
+    use crate::fixtures::{exif_orientation, pattern, png_bytes};
 
     /// Přečte soubor a dekóduje ho přes `decode_image`.
     fn load_image(path: &Path) -> Result<LoadedImage, SliceError> {
@@ -463,17 +486,34 @@ mod tests {
         assert_eq!(loaded.get_pixel(1, 0), &Rgb([200, 100, 50]));
     }
 
-    /// Minimální EXIF (TIFF, big-endian) s jedinou značkou Orientation.
-    fn exif_orientation(value: u16) -> Vec<u8> {
-        let mut e = b"MM\x00\x2a\x00\x00\x00\x08".to_vec();
-        e.extend_from_slice(&1u16.to_be_bytes());
-        e.extend_from_slice(&0x0112u16.to_be_bytes());
-        e.extend_from_slice(&3u16.to_be_bytes());
-        e.extend_from_slice(&1u32.to_be_bytes());
-        e.extend_from_slice(&value.to_be_bytes());
-        e.extend_from_slice(&[0, 0]);
-        e.extend_from_slice(&0u32.to_be_bytes());
-        e
+    #[test]
+    fn image_size_applies_exif_orientation() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write(
+            dir.path(),
+            "a.png",
+            &png_bytes(&pattern(4, 2), Some(exif_orientation(6))),
+        );
+        assert_eq!(
+            image_size(&path).unwrap(),
+            PixelSize {
+                width: 2,
+                height: 4
+            }
+        );
+    }
+
+    #[test]
+    fn image_size_without_exif() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write(dir.path(), "a.png", &png_bytes(&pattern(4, 2), None));
+        assert_eq!(
+            image_size(&path).unwrap(),
+            PixelSize {
+                width: 4,
+                height: 2
+            }
+        );
     }
 
     #[test]

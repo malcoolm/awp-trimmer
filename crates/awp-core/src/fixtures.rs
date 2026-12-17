@@ -120,3 +120,16 @@ pub fn png_bytes(img: &RgbImage, exif: Option<Vec<u8>>) -> Vec<u8> {
     .unwrap();
     out
 }
+
+/// Minimální EXIF (TIFF, big-endian) s jedinou značkou Orientation.
+pub fn exif_orientation(value: u16) -> Vec<u8> {
+    let mut e = b"MM\x00\x2a\x00\x00\x00\x08".to_vec();
+    e.extend_from_slice(&1u16.to_be_bytes());
+    e.extend_from_slice(&0x0112u16.to_be_bytes());
+    e.extend_from_slice(&3u16.to_be_bytes());
+    e.extend_from_slice(&1u32.to_be_bytes());
+    e.extend_from_slice(&value.to_be_bytes());
+    e.extend_from_slice(&[0, 0]);
+    e.extend_from_slice(&0u32.to_be_bytes());
+    e
+}

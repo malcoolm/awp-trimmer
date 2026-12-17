@@ -9,6 +9,7 @@ use crate::display::{PixelSize, Rotation, SizeMm};
 use crate::layout::{LayoutOutcome, PhysicalLayout, derive_layout, layout_for};
 use crate::setup::Setup;
 use crate::size::display_size_mm;
+use crate::slice::image_size;
 use crate::store::{Store, StoreError, is_plain_relative, setup_key};
 
 /// Název displeje bez názvu.
@@ -66,8 +67,7 @@ pub fn layout_view(store: &Store, setup: &Setup) -> Result<LayoutView, StoreErro
     let image = stored
         .and_then(|s| s.image.as_deref())
         .filter(|image| is_plain_relative(image))
-        .and_then(|image| image::image_dimensions(store.absolute(image)).ok())
-        .map(|(width, height)| PixelSize { width, height });
+        .and_then(|image| image_size(&store.absolute(image)).ok());
     Ok(LayoutView {
         key: setup_key(&setup.id()),
         names: setup
@@ -267,7 +267,7 @@ mod tests {
 
         use super::super::*;
         use crate::cut::{DEFAULT_GAP_MM, cut_for_setup, recut};
-        use crate::fixtures::{DELL_L, DELL_R, dell, pattern, png_bytes};
+        use crate::fixtures::{DELL_L, DELL_R, dell, exif_orientation, pattern, png_bytes};
         use crate::layout::derive_layout;
         use crate::store::Store;
 
@@ -354,6 +354,27 @@ mod tests {
             let image = store.load().unwrap().setups[0].image.clone().unwrap();
             std::fs::remove_file(store.absolute(&image)).unwrap();
             assert_eq!(layout_view(&store, &setup).unwrap().image, None);
+        }
+
+        #[test]
+        fn layout_view_image_size_is_oriented() {
+            let tmp = tempfile::tempdir().unwrap();
+            let setup = two_dells();
+            let store = Store::new(tmp.path().join("store"));
+            let path = tmp.path().join("otoceny.png");
+            std::fs::write(
+                &path,
+                png_bytes(&pattern(400, 100), Some(exif_orientation(6))),
+            )
+            .unwrap();
+            cut_for_setup(&store, &setup, &path, DEFAULT_GAP_MM).unwrap();
+            assert_eq!(
+                layout_view(&store, &setup).unwrap().image,
+                Some(PixelSize {
+                    width: 100,
+                    height: 400
+                })
+            );
         }
 
         #[test]
