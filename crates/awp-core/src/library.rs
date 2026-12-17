@@ -3,7 +3,9 @@
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
+use image::ImageEncoder;
 use image::RgbImage;
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
@@ -69,7 +71,7 @@ pub fn preview(store: &Store, image: &str) -> Result<PathBuf, SliceError> {
     }
     let bytes = std::fs::read(store.absolute(image))?;
     let loaded = decode_image(&bytes)?;
-    write_preview(store, image, &loaded.pixels)
+    write_preview(store, image, &loaded.pixels, loaded.icc_profile.as_deref())
 }
 
 /// Zapíše náhled kopie `image` z dekódovaných `pixels` (atomicky) a vrátí jeho cestu.
@@ -77,6 +79,7 @@ pub(crate) fn write_preview(
     store: &Store,
     image: &str,
     pixels: &RgbImage,
+    icc_profile: Option<&[u8]>,
 ) -> Result<PathBuf, SliceError> {
     if !is_plain_relative(image) {
         return Err(foreign_path(image));
@@ -94,8 +97,15 @@ pub(crate) fn write_preview(
         pixels
     };
     let mut jpeg = Vec::new();
+    let mut encoder = JpegEncoder::new_with_quality(&mut jpeg, PREVIEW_QUALITY);
+    if let Some(icc) = icc_profile {
+        // Bez profilu by náhled fotky v P3 vypadal mdleji než nastavené pozadí.
+        encoder
+            .set_icc_profile(icc.to_vec())
+            .map_err(|e| SliceError::Encode(e.to_string()))?;
+    }
     small
-        .write_with_encoder(JpegEncoder::new_with_quality(&mut jpeg, PREVIEW_QUALITY))
+        .write_with_encoder(encoder)
         .map_err(|e| SliceError::Encode(e.to_string()))?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
@@ -104,9 +114,17 @@ pub(crate) fn write_preview(
     Ok(path)
 }
 
+/// Dočasný soubor vedle `path` s jedinečným názvem (proces a pořadí): náhled může souběžně
+/// zapisovat krájení i okno.
+fn temporary(path: &Path) -> PathBuf {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    path.with_extension(format!("{}-{n}.tmp", std::process::id()))
+}
+
 /// Zápis přes dočasný soubor a přejmenování; dočasný soubor po chybě smaže.
 fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let tmp = path.with_extension("tmp");
+    let tmp = temporary(path);
     let result = write_synced(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, path));
     if result.is_err() {
         let _ = std::fs::remove_file(&tmp);
@@ -129,6 +147,25 @@ mod tests {
     /// Kopie obrázku `w`×`h` v knihovně (relativní cesta).
     fn copy(store: &Store, w: u32, h: u32) -> String {
         import(store, &png_bytes(&pattern(w, h), None), ImageKind::Png).unwrap()
+    }
+
+    #[test]
+    fn temporary_names_differ() {
+        let path = Path::new("/x/library/nahledy/a.jpg");
+        let (a, b) = (temporary(path), temporary(path));
+        assert_ne!(a, b);
+        assert_eq!(a.parent(), path.parent());
+        assert!(a.extension().is_some_and(|e| e == "tmp"));
+    }
+
+    #[test]
+    fn preview_keeps_color_profile() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let image = copy(&store, 64, 32);
+        let path = write_preview(&store, &image, &pattern(64, 32), Some(b"profil")).unwrap();
+        let loaded = decode_image(&std::fs::read(path).unwrap()).unwrap();
+        assert_eq!(loaded.icc_profile.as_deref(), Some(&b"profil"[..]));
     }
 
     #[test]

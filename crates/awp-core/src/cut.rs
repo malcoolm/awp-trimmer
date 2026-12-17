@@ -276,7 +276,12 @@ fn cut_with(
         });
     }
     // Náhled pro okno; jeho selhání krájení nezastaví (okno ho umí vytvořit znovu).
-    if let Err(e) = library::write_preview(store, &library_file, &loaded.pixels) {
+    if let Err(e) = library::write_preview(
+        store,
+        &library_file,
+        &loaded.pixels,
+        loaded.icc_profile.as_deref(),
+    ) {
         eprintln!("náhled obrázku nejde uložit: {e}");
     }
     let record = StoredSetup {
