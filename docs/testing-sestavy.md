@@ -7,6 +7,10 @@ Kontrolní body pro Definition of Done (`docs/proces.md`). Každý bod je ve tva
 
 - **Autor**: dva 24" FullHD monitory vedle sebe nahoře, pod nimi displej notebooku (občas
   zavřený).
+- **Autor doma**: notebook (Built-in Retina Display) a iPad přes Sidecar jako rozšířený
+  displej (hlásí sériové číslo a fyzickou velikost 262,8 × 197 mm), případně Apple TV přes
+  AirPlay jako třetí displej. Používá se, když sestava s Delly není k dispozici (svátky
+  2026); kontrolní body ověřené jen doma se po návratu k Dellům projdou znovu.
 - Ostatní sestavy hlásí kolegové v issue (pole „Sestava monitorů“).
 
 ## Kontrolní body
