@@ -1,10 +1,10 @@
 //! Kořenová komponenta: název sestavy, tlačítko pro krájení obrázku s výsledkem,
 //! u neznámé sestavy nápověda, stůl s displeji a pod „Podrobnostmi“ tabulka displejů.
 
-use awp_core::view::{CutStatus, DisplayView, SetupView};
+use awp_core::view::{CutStatus, DisplayView, LayoutEdit, SetupView};
 use leptos::prelude::*;
 
-use crate::stul::{Nacteno, Stul, Uprava};
+use crate::stul::{Nacteno, Stul};
 use crate::tauri;
 
 #[component]
@@ -17,7 +17,7 @@ pub fn App() -> impl IntoView {
     // (komponenty pod `Transition` se při něm vytvoří znovu).
     let selhani = RwSignal::new(None::<String>);
     // Neuložené úpravy rozmístění; ze stejného důvodu žijí tady.
-    let uprava = RwSignal::new(None::<Uprava>);
+    let uprava = RwSignal::new(None::<LayoutEdit>);
     // Adresa posledního náhledu, aby šla po načtení nového uvolnit.
     let posledni_url = StoredValue::new(None::<String>);
     let rozmisteni = LocalResource::new(move || async move {
@@ -30,7 +30,7 @@ pub fn App() -> impl IntoView {
         if let Some(stara) = std::mem::replace(&mut *posledni_url.write_value(), nova) {
             tauri::uvolnit_url(&stara);
         }
-        uprava.update(|u| *u = Some(Uprava::navazat(u.take(), &view)));
+        uprava.update(|u| *u = Some(LayoutEdit::continue_from(u.take(), &view)));
         Ok::<_, String>(Nacteno { view, nahled })
     });
     tauri::on_setup_changed(move || rozmisteni.refetch());
@@ -58,12 +58,12 @@ fn Sestava(
     krajeni: LocalResource<Result<CutStatus, String>>,
     selhani: RwSignal<Option<String>>,
     rozmisteni: LocalResource<Result<Nacteno, String>>,
-    uprava: RwSignal<Option<Uprava>>,
+    uprava: RwSignal<Option<LayoutEdit>>,
 ) -> impl IntoView {
     let klic = sestava.key.clone();
     let stul = move || {
         rozmisteni.get().map(|vysledek| match vysledek {
-            Ok(nacteno) => view! { <Stul nacteno uprava krajeni /> }.into_any(),
+            Ok(nacteno) => view! { <Stul nacteno uprava krajeni selhani /> }.into_any(),
             Err(text) => {
                 view! { <p class="chyba">{format!("Rozmístění nejde načíst: {text}")}</p> }
                     .into_any()

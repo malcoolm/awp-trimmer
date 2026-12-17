@@ -4,7 +4,7 @@
 use awp_core::arrange::{SNAP_MM, normalized, overlaps, snap};
 use awp_core::crop::preview_rect;
 use awp_core::layout::{PhysicalLayout, RectMm};
-use awp_core::view::{CutStatus, LayoutView};
+use awp_core::view::{CutStatus, LayoutEdit, LayoutView};
 use leptos::ev::{KeyboardEvent, PointerEvent};
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
@@ -20,36 +20,6 @@ const OKRAJ: f64 = 0.06;
 /// Posun šipkou v mm, se Shiftem `KROK_SHIFT_MM`.
 const KROK_MM: f64 = 1.0;
 const KROK_SHIFT_MM: f64 = 10.0;
-
-/// Rozpracované rozmístění sestavy. Žije mimo komponenty, které se při novém načtení
-/// vytvoří znovu, takže neuložené úpravy přežijí události okna.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Uprava {
-    /// Klíč sestavy, ke které úprava patří.
-    key: String,
-    /// Rozmístění, ze kterého úprava vyšla (uložené, jinak odvozené).
-    vychozi: PhysicalLayout,
-    /// Upravené rozmístění (v mm, během úprav nemusí začínat v 0).
-    layout: PhysicalLayout,
-    /// Index vybraného displeje.
-    vybrany: Option<usize>,
-}
-
-impl Uprava {
-    /// Úprava pro nově načtené rozmístění: dosavadní zůstane, jen když patří stejné sestavě
-    /// a vychází ze stejného rozmístění; jinak se zahodí.
-    pub fn navazat(stara: Option<Uprava>, view: &LayoutView) -> Uprava {
-        match stara {
-            Some(u) if u.key == view.key && u.vychozi == view.layout => u,
-            _ => Uprava {
-                key: view.key.clone(),
-                vychozi: view.layout.clone(),
-                layout: view.layout.clone(),
-                vybrany: None,
-            },
-        }
-    }
-}
 
 /// Načtené rozmístění s náhledem obrázku (adresa `blob:`; `None` bez obrázku).
 #[derive(Debug, Clone)]
@@ -127,8 +97,10 @@ fn desetiny(mm: f64) -> f64 {
 #[component]
 pub fn Stul(
     nacteno: Nacteno,
-    uprava: RwSignal<Option<Uprava>>,
+    uprava: RwSignal<Option<LayoutEdit>>,
     krajeni: LocalResource<Result<CutStatus, String>>,
+    /// Chyba použití rozmístění; žije v `App`, aby ji nesmazalo nové načtení.
+    selhani: RwSignal<Option<String>>,
 ) -> impl IntoView {
     let Nacteno { view, nahled } = nacteno;
     let pocet = view.layout.displays.len();
@@ -138,11 +110,25 @@ pub fn Stul(
     let view = StoredValue::new(view);
     let url = StoredValue::new(url);
 
-    let layout = move || {
-        uprava
-            .with(|u| u.as_ref().map(|u| u.layout.clone()))
-            .unwrap_or_else(|| view.with_value(|v| v.layout.clone()))
+    // Úprava se použije jen pro tutéž sestavu se stejným počtem displejů: při změně sestavy
+    // se sdílená úprava přepíše dřív, než se tato komponenta nahradí novou.
+    let s_upravou = move |f: &mut dyn FnMut(Option<&LayoutEdit>)| {
+        uprava.with(|u| view.with_value(|v| f(LayoutEdit::for_view(u.as_ref(), v))));
     };
+    let layout = move || {
+        let mut layout = None;
+        s_upravou(&mut |e| layout = e.map(|e| e.layout.clone()));
+        layout.unwrap_or_else(|| view.with_value(|v| v.layout.clone()))
+    };
+    let upravit = move |f: &mut dyn FnMut(&mut LayoutEdit)| {
+        uprava.update(|u| {
+            let Some(e) = u.as_mut() else { return };
+            if view.with_value(|v| LayoutEdit::for_view(Some(e), v).is_some()) {
+                f(e);
+            }
+        });
+    };
+    let rect_of = move |i: usize| layout().displays.get(i).map(|d| d.rect);
     let obrys_obrazku = move |l: &PhysicalLayout| obrazek.and_then(|img| preview_rect(l, img));
     let meritko_ted = move || {
         let l = layout();
@@ -151,31 +137,30 @@ pub fn Stul(
     let mer = RwSignal::new(meritko_ted());
     let prepocitat = move || mer.set(meritko_ted());
 
+    // Rozmístění se právě odesílá (ochrana proti dvojímu kliknutí, než přijde „Krájím…“).
+    let odesila = RwSignal::new(false);
     let zaneprazdneno = move || matches!(krajeni.get(), Some(Ok(CutStatus::Busy)));
     let lze_upravit = move || obrazek.is_some() && !zaneprazdneno();
     let prekryv = move || overlaps(&layout());
     let zmena = move || view.with_value(|v| !v.saved || normalized(&layout()) != v.layout);
-    let lze_pouzit = move || lze_upravit() && prekryv().is_empty() && zmena();
+    let lze_pouzit = move || lze_upravit() && prekryv().is_empty() && zmena() && !odesila.get();
 
     let tazeni = StoredValue::new(None::<Tazeni>);
     let stul_ref = NodeRef::<leptos::html::Div>::new();
-    let chyba_pouziti = RwSignal::new(None::<String>);
 
     let posunout = move |i: usize, rect: RectMm| {
-        uprava.update(|u| {
-            if let Some(u) = u {
-                u.layout.displays[i].rect = rect;
+        upravit(&mut |e| {
+            if let Some(d) = e.layout.displays.get_mut(i) {
+                d.rect = rect;
             }
         });
     };
-    let vybrat = move |i: usize| {
-        uprava.update(|u| {
-            if let Some(u) = u {
-                u.vybrany = Some(i);
-            }
-        });
+    let vybrat = move |i: usize| upravit(&mut |e| e.selected = Some(i));
+    let vybrany = move || {
+        let mut vybrany = None;
+        s_upravou(&mut |e| vybrany = e.and_then(|e| e.selected));
+        vybrany
     };
-    let vybrany = move || uprava.with(|u| u.as_ref().and_then(|u| u.vybrany));
 
     let klavesa = move |ev: KeyboardEvent| {
         if !lze_upravit() {
@@ -195,7 +180,7 @@ pub fn Stul(
             _ => return,
         };
         ev.prevent_default();
-        let mut rect = layout().displays[i].rect;
+        let Some(mut rect) = rect_of(i) else { return };
         rect.x += dx;
         rect.y += dy;
         posunout(i, rect);
@@ -206,7 +191,9 @@ pub fn Stul(
         let jmeno = view.with_value(|v| v.names.get(i).cloned().unwrap_or_default());
         let styl = move || {
             let l = layout();
-            let r = l.displays[i].rect;
+            let Some(r) = l.displays.get(i).map(|d| d.rect) else {
+                return String::from("display:none;");
+            };
             let m = mer.get();
             let mut styl = format!(
                 "left:{:.1}px;top:{:.1}px;width:{:.1}px;height:{:.1}px;",
@@ -235,8 +222,8 @@ pub fn Stul(
             if vybrany() == Some(i) {
                 trida.push_str(" vybrany");
             }
-            let clen = layout().displays[i].member.clone();
-            if prekryv().contains(&clen) {
+            let clen = layout().displays.get(i).map(|d| d.member.clone());
+            if clen.is_some_and(|c| prekryv().contains(&c)) {
                 trida.push_str(" prekryv");
             }
             trida
@@ -245,13 +232,14 @@ pub fn Stul(
             if !lze_upravit() {
                 return;
             }
+            let Some(rect) = rect_of(i) else { return };
             ev.prevent_default();
             vybrat(i);
             tazeni.set_value(Some(Tazeni {
                 index: i,
                 x: f64::from(ev.client_x()),
                 y: f64::from(ev.client_y()),
-                rect: layout().displays[i].rect,
+                rect,
             }));
             if let Some(prvek) = ev
                 .current_target()
@@ -328,20 +316,23 @@ pub fn Stul(
 
     let podle_systemu = move |_| {
         let system = view.with_value(|v| v.system.clone());
-        uprava.update(|u| {
-            if let Some(u) = u {
-                u.layout = system;
-            }
-        });
+        upravit(&mut |e| e.layout = system.clone());
         prepocitat();
     };
     let pouzit = move |_| {
-        chyba_pouziti.set(None);
+        if odesila.get_untracked() {
+            return;
+        }
+        odesila.set(true);
+        selhani.set(None);
         let key = view.with_value(|v| v.key.clone());
         let rozmisteni = normalized(&layout());
         wasm_bindgen_futures::spawn_local(async move {
-            if let Err(text) = tauri::pouzit_rozmisteni(&key, &rozmisteni).await {
-                chyba_pouziti.set(Some(format!("Rozmístění nejde použít: {text}")));
+            let vysledek = tauri::pouzit_rozmisteni(&key, &rozmisteni).await;
+            // Komponenta mohla mezitím zaniknout (nové načtení); signál pak už neplatí.
+            let _ = odesila.try_set(false);
+            if let Err(text) = vysledek {
+                selhani.set(Some(format!("Rozmístění nejde použít: {text}")));
             }
         });
     };
@@ -384,6 +375,5 @@ pub fn Stul(
             .map(|text| {
                 view! { <p class="chyba">{format!("Náhled obrázku nejde načíst: {text}")}</p> }
             })}
-        {move || chyba_pouziti.get().map(|text| view! { <p class="chyba">{text}</p> })}
     }
 }

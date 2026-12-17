@@ -82,6 +82,40 @@ pub fn layout_view(store: &Store, setup: &Setup) -> Result<LayoutView, StoreErro
     })
 }
 
+/// Rozpracované (neuložené) rozmístění v okně.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LayoutEdit {
+    /// Klíč sestavy, ke které úprava patří.
+    pub key: String,
+    /// Rozmístění, ze kterého úprava vyšla (`LayoutView::layout` při načtení).
+    pub base: PhysicalLayout,
+    /// Upravené rozmístění (během úprav nemusí začínat v 0).
+    pub layout: PhysicalLayout,
+    /// Index vybraného displeje.
+    pub selected: Option<usize>,
+}
+
+impl LayoutEdit {
+    /// Úprava pro nově načtené rozmístění `view`: dosavadní `old` zůstane, jen když patří
+    /// stejné sestavě a vychází ze stejného rozmístění; jinak se zahodí.
+    pub fn continue_from(old: Option<LayoutEdit>, view: &LayoutView) -> LayoutEdit {
+        match old {
+            Some(edit) if edit.key == view.key && edit.base == view.layout => edit,
+            _ => LayoutEdit {
+                key: view.key.clone(),
+                base: view.layout.clone(),
+                layout: view.layout.clone(),
+                selected: None,
+            },
+        }
+    }
+
+    /// Úprava, pokud patří k `view` (stejný klíč i počet displejů); jinak `None`.
+    pub fn for_view<'a>(edit: Option<&'a LayoutEdit>, view: &LayoutView) -> Option<&'a LayoutEdit> {
+        edit.filter(|e| e.key == view.key && e.layout.displays.len() == view.layout.displays.len())
+    }
+}
+
 /// Stav krájení obrázku z menu, sdílený s uživatelským rozhraním.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum CutStatus {
@@ -354,6 +388,59 @@ mod tests {
             let image = store.load().unwrap().setups[0].image.clone().unwrap();
             std::fs::remove_file(store.absolute(&image)).unwrap();
             assert_eq!(layout_view(&store, &setup).unwrap().image, None);
+        }
+
+        fn edited(view: &LayoutView) -> LayoutEdit {
+            let mut edit = LayoutEdit::continue_from(None, view);
+            edit.layout.displays[1].rect.x += 25.0;
+            edit.selected = Some(1);
+            edit
+        }
+
+        fn view_of(setup: &Setup) -> LayoutView {
+            let tmp = tempfile::tempdir().unwrap();
+            layout_view(&Store::new(tmp.path().join("store")), setup).unwrap()
+        }
+
+        #[test]
+        fn edit_survives_reload_of_same_layout() {
+            let view = view_of(&two_dells());
+            let edit = edited(&view);
+            assert_eq!(LayoutEdit::continue_from(Some(edit.clone()), &view), edit);
+        }
+
+        #[test]
+        fn edit_is_discarded_for_other_setup() {
+            let view = view_of(&two_dells());
+            let other = view_of(&Setup::from_displays(&[dell(1, DELL_L, 0.0, 0.0)]));
+            let next = LayoutEdit::continue_from(Some(edited(&view)), &other);
+            assert_eq!(next.key, other.key);
+            assert_eq!(next.layout, other.layout);
+            assert_eq!(next.selected, None);
+        }
+
+        #[test]
+        fn edit_is_discarded_when_stored_layout_changed() {
+            let view = view_of(&two_dells());
+            let edit = edited(&view);
+            let mut changed = view.clone();
+            changed.layout.displays[0].rect.y += 10.0;
+            let next = LayoutEdit::continue_from(Some(edit), &changed);
+            assert_eq!(next.layout, changed.layout);
+            assert_eq!(next.base, changed.layout);
+        }
+
+        #[test]
+        fn edit_for_view_checks_key_and_count() {
+            let view = view_of(&two_dells());
+            let edit = edited(&view);
+            assert_eq!(LayoutEdit::for_view(Some(&edit), &view), Some(&edit));
+            let other = view_of(&Setup::from_displays(&[dell(1, DELL_L, 0.0, 0.0)]));
+            assert_eq!(LayoutEdit::for_view(Some(&edit), &other), None);
+            let mut shorter = view.clone();
+            shorter.layout.displays.pop();
+            assert_eq!(LayoutEdit::for_view(Some(&edit), &shorter), None);
+            assert_eq!(LayoutEdit::for_view(None, &view), None);
         }
 
         #[test]
