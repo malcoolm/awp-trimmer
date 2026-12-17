@@ -267,26 +267,42 @@ fn recut_line(setup_name: &str, reason: RecutReason) -> String {
     format!("sestava {setup_name}: {what}, obrázek se znovu nakrájí")
 }
 
+/// Pohled na sestavu, kterou aplikace právě znovu krájí: problém starých řezů (nesedí
+/// rozlišením) se nehlásí, krájení ho řeší; když selže, hlásí se jeho chyba.
+pub fn while_recutting(
+    view: Result<SetupView, String>,
+    recutting: bool,
+) -> Result<SetupView, String> {
+    match view {
+        Ok(mut view) if recutting => {
+            view.problem = None;
+            Ok(view)
+        }
+        other => other,
+    }
+}
+
 /// Znovu nakrájí obrázek sestavy `setup` z kopie v knihovně, když se od krájení změnilo
 /// sousedství, velikosti nebo rozlišení displejů (`recut_reason`). Krájí stejnou cestou jako
-/// krájení z okna, okno se samo neotevře. Když krájení už běží, nic neudělá; po další změně
-/// sestavy se vyhodnotí znovu. Volá se v hlavním vlákně (start, `refresh`).
-pub fn recut_if_needed(app: &AppHandle, setup: &Setup) {
+/// krájení z okna, okno se samo neotevře. Když krájení už běží, odloží to: po jeho skončení
+/// se sestava zkontroluje znovu. Vrátí `true`, když se znovu krájí nebo je to odložené.
+/// Volá se v hlavním vlákně (start, `refresh`).
+pub fn recut_if_needed(app: &AppHandle, setup: &Setup) -> bool {
     let Some(store) = &app.state::<AppStore>().0 else {
-        return;
+        return false;
     };
     let reason = match recut_reason(store, setup) {
         Ok(Some(reason)) => reason,
-        Ok(None) => return,
+        Ok(None) => return false,
         Err(e) => {
             eprintln!("nejde zjistit, zda sestavu znovu nakrájet: {e}");
-            return;
+            return false;
         }
     };
     if !app.state::<CutState>().try_begin() {
         eprintln!("krájení už běží, sestava se zkontroluje znovu po jeho skončení");
         app.state::<CutState>().defer_recheck();
-        return;
+        return true;
     }
     eprintln!("{}", recut_line(&setup_name(setup), reason));
     changed(app);
@@ -294,6 +310,7 @@ pub fn recut_if_needed(app: &AppHandle, setup: &Setup) {
         recut(store, setup, None, DEFAULT_GAP_MM).map_err(|e| recut_failure(&e.to_string()))
     };
     spawn_cut(app, setup.clone(), job, false);
+    true
 }
 
 /// Spustí krájení `job` ve vedlejším vlákně a výsledek předá do hlavního vlákna.
@@ -459,6 +476,15 @@ mod tests {
             known: true,
             problem: problem.map(str::to_string),
         })
+    }
+
+    #[test]
+    fn recutting_hides_problem_of_old_slices() {
+        let view = setup_view(1, Some("řez nesedí"));
+        assert_eq!(while_recutting(view.clone(), true), setup_view(1, None));
+        assert_eq!(while_recutting(view.clone(), false), view);
+        let unreadable: Result<SetupView, String> = Err("displeje".to_string());
+        assert_eq!(while_recutting(unreadable.clone(), true), unreadable);
     }
 
     #[test]

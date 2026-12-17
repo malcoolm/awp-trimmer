@@ -10,7 +10,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use super::AppStore;
 use super::current::CurrentSetup;
-use super::cut::recut_if_needed;
+use super::cut::{recut_if_needed, while_recutting};
 use super::settle::Settle;
 use super::space::SpaceLog;
 use super::sync::{reapply, sync};
@@ -100,9 +100,15 @@ pub(super) fn seed_space_log(failure: Option<String>) {
 /// oknu. Když se od krájení změnilo sousedství nebo rozlišení, sestavu znovu nakrájí.
 pub(super) fn refresh(app: &AppHandle, mtm: MainThreadMarker) {
     let synced = sync(mtm, app.state::<AppStore>().0.as_ref());
-    let setup = synced.setup;
     seed_space_log(synced.failure);
-    let current = synced.view;
+    // Po krájení volá `refresh` i `complete`, ještě ve stavu `Busy`; znovunakrájení se tak
+    // nespustí samo znovu, jen se odloží (`recut_if_needed`). `complete` běží přes
+    // `run_on_main_thread`, tedy až po návratu odsud.
+    let recutting = synced
+        .setup
+        .as_ref()
+        .is_some_and(|setup| recut_if_needed(app, setup));
+    let current = while_recutting(synced.view, recutting);
     app.state::<TrayMenu>().show(&current);
     *app.state::<CurrentSetup>()
         .0
@@ -110,10 +116,5 @@ pub(super) fn refresh(app: &AppHandle, mtm: MainThreadMarker) {
         .unwrap_or_else(PoisonError::into_inner) = current;
     if let Err(e) = app.emit("sestava-zmenena", ()) {
         eprintln!("oznámení změny sestavy selhalo: {e}");
-    }
-    // Po krájení volá `refresh` i `complete`, ještě ve stavu `Busy`; znovunakrájení se tak
-    // nespustí samo znovu.
-    if let Some(setup) = &setup {
-        recut_if_needed(app, setup);
     }
 }

@@ -51,15 +51,21 @@ pub fn run() {
             let synced = sync(mtm, store.as_ref());
             // Chyba vypsaná při startu se po přepnutí plochy nevypíše znovu.
             watch::seed_space_log(synced.failure);
-            let current = synced.view;
-            let tray = create_tray(app, &current)?;
             app.manage(AppStore(store));
-            app.manage(CurrentSetup(Mutex::new(current)));
-            app.manage(tray);
             // Displeje se mohly přerovnat nebo změnit rozlišení, když aplikace neběžela.
-            if let Some(setup) = &synced.setup {
-                cut::recut_if_needed(app.handle(), setup);
-            }
+            // Krájení doběhne přes `run_on_main_thread`, tedy až po návratu ze `setup`, kdy
+            // už je `CurrentSetup` i `TrayMenu` ve stavu.
+            let recutting = synced
+                .setup
+                .as_ref()
+                .is_some_and(|setup| cut::recut_if_needed(app.handle(), setup));
+            let current = cut::while_recutting(synced.view, recutting);
+            let tray = create_tray(app, &current)?;
+            app.manage(CurrentSetup(Mutex::new(current)));
+            // Menu vzniká s položkou „Vybrat obrázek…“; když se už při startu krájí, ukáže
+            // „Krájím…“.
+            tray.show_cut(&app.state::<CutState>().get());
+            app.manage(tray);
             Ok(())
         })
         .on_window_event(|window, event| {
