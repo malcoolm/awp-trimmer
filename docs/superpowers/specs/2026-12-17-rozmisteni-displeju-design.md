@@ -95,7 +95,8 @@ zámek; pod zámkem je jen čtení, úprava a zápis JSON.
   - `recut(store, setup, layout: Option<PhysicalLayout>)` – obrázek z kopie v knihovně
     (`StoredSetup.image`); s `Some` krájí podle zadaného rozmístění a uloží ho (to bude volat
     #28), s `None` podle `layout_for`. Sestava bez kopie obrázku (nakrájená ve verzi 0.2 přes
-    `awp-probe`) vrátí chybu „sestava nemá obrázek v knihovně, vyberte obrázek znovu“.
+    `awp-probe`, nebo se smazanou kopií) vrátí chybu „sestava nemá obrázek v knihovně,
+    vyberte obrázek znovu“.
 - Zadané rozmístění se ověří: stejní členové jako sestava, rozměry kladné a konečné; jinak
   chyba. Překryvy hlídá až UI (#28).
 - Krájení v aplikaci se dál serializuje přes `CutState` (najednou běží nejvýš jedno).
@@ -116,8 +117,10 @@ přerovnat, když aplikace neběžela):
   v okně, okno se samo neotevře). Mezitím se nastaví staré řezy, pokud sedí.
 - Uložený záznam bez rozmístění (sestavy z 0.4) se kvůli sousedství nepřekrajuje (není
   s čím porovnat); kvůli nesedícímu rozlišení ano. Rozmístění se uloží při příštím krájení.
-- Když už krájení běží (`Busy`), znovunakrájení se přeskočí; při příští změně sestavy se
-  vyhodnotí znovu (uložené sousedství je pořád staré).
+- Když už krájení běží (`Busy`), znovunakrájení se odloží: aplikace si to zapamatuje a po
+  skončení krájení (i po zrušeném výběru obrázku) sestavu přečte a vyhodnotí znovu. Další
+  změna sestavy nemusí přijít, takže pouhé přeskočení by mohlo nechat pozadí rozbité
+  (doplněno po závěrečné kontrole, 2026-12-17).
 
 ### Kapitoly hlavní spec
 
