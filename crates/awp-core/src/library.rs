@@ -2,12 +2,23 @@
 //! pod názvem podle obsahu a sestavy na něj odkazují relativní cestou.
 
 use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
 
-use crate::slice::ImageKind;
-use crate::store::{Store, StoreError, fnv1a64, io_error, write_synced};
+use image::RgbImage;
+use image::codecs::jpeg::JpegEncoder;
+use image::imageops::FilterType;
+
+use crate::slice::{ImageKind, SliceError, decode_image};
+use crate::store::{Store, StoreError, fnv1a64, io_error, is_plain_relative, write_synced};
 
 /// Podadresář úložiště s kopiemi obrázků.
 const LIBRARY_DIR: &str = "library";
+/// Podadresář knihovny s náhledy pro okno.
+const PREVIEW_DIR: &str = "nahledy";
+/// Nejdelší strana náhledu v pixelech.
+pub const PREVIEW_MAX_PX: u32 = 1600;
+/// Kvalita JPEG náhledu.
+const PREVIEW_QUALITY: u8 = 85;
 
 /// Uloží kopii obrázku do `library/<hash16>.<přípona>` a vrátí cestu relativní k úložišti.
 /// Hash je FNV-1a 64 obsahu; už existující soubor se nepřepisuje. Zápis jde přes dočasný
@@ -39,9 +50,146 @@ pub fn import(store: &Store, bytes: &[u8], kind: ImageKind) -> Result<String, St
     result.map(|()| relative)
 }
 
+/// Relativní cesta náhledu kopie `image`: `library/nahledy/<název bez přípony>.jpg`.
+pub fn preview_file(image: &str) -> String {
+    let name = image.rsplit('/').next().unwrap_or(image);
+    let stem = name.split_once('.').map_or(name, |(stem, _)| stem);
+    format!("{LIBRARY_DIR}/{PREVIEW_DIR}/{stem}.jpg")
+}
+
+/// Absolutní cesta náhledu kopie `image` (relativní k úložišti); chybí-li, vytvoří ho
+/// z kopie (zmenšený na nejvýš `PREVIEW_MAX_PX`, JPEG).
+pub fn preview(store: &Store, image: &str) -> Result<PathBuf, SliceError> {
+    if !is_plain_relative(image) {
+        return Err(foreign_path(image));
+    }
+    let path = store.absolute(&preview_file(image));
+    if path.is_file() {
+        return Ok(path);
+    }
+    let bytes = std::fs::read(store.absolute(image))?;
+    let loaded = decode_image(&bytes)?;
+    write_preview(store, image, &loaded.pixels)
+}
+
+/// Zapíše náhled kopie `image` z dekódovaných `pixels` (atomicky) a vrátí jeho cestu.
+pub(crate) fn write_preview(
+    store: &Store,
+    image: &str,
+    pixels: &RgbImage,
+) -> Result<PathBuf, SliceError> {
+    if !is_plain_relative(image) {
+        return Err(foreign_path(image));
+    }
+    let path = store.absolute(&preview_file(image));
+    let (w, h) = pixels.dimensions();
+    let longest = w.max(h);
+    let resized;
+    let small = if longest > PREVIEW_MAX_PX {
+        let scale = f64::from(PREVIEW_MAX_PX) / f64::from(longest);
+        let size = |v: u32| ((f64::from(v) * scale).round() as u32).max(1);
+        resized = image::imageops::resize(pixels, size(w), size(h), FilterType::Triangle);
+        &resized
+    } else {
+        pixels
+    };
+    let mut jpeg = Vec::new();
+    small
+        .write_with_encoder(JpegEncoder::new_with_quality(&mut jpeg, PREVIEW_QUALITY))
+        .map_err(|e| SliceError::Encode(e.to_string()))?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    write_atomically(&path, &jpeg)?;
+    Ok(path)
+}
+
+/// Zápis přes dočasný soubor a přejmenování; dočasný soubor po chybě smaže.
+fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let tmp = path.with_extension("tmp");
+    let result = write_synced(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
+fn foreign_path(image: &str) -> SliceError {
+    SliceError::Read(std::io::Error::new(
+        ErrorKind::InvalidInput,
+        format!("cesta mimo úložiště: {image}"),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixtures::{pattern, png_bytes};
+
+    /// Kopie obrázku `w`×`h` v knihovně (relativní cesta).
+    fn copy(store: &Store, w: u32, h: u32) -> String {
+        import(store, &png_bytes(&pattern(w, h), None), ImageKind::Png).unwrap()
+    }
+
+    #[test]
+    fn preview_file_name() {
+        assert_eq!(
+            preview_file("library/0123456789abcdef.png"),
+            "library/nahledy/0123456789abcdef.jpg"
+        );
+    }
+
+    #[test]
+    fn preview_fits_max_size() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let image = copy(&store, 4000, 1000);
+        let path = preview(&store, &image).unwrap();
+        assert_eq!(path, store.absolute(&preview_file(&image)));
+        assert_eq!(image::image_dimensions(&path).unwrap(), (1600, 400));
+        let bytes = std::fs::read(&path).unwrap();
+        assert_eq!(&bytes[..2], &[0xFF, 0xD8], "náhled je JPEG");
+    }
+
+    #[test]
+    fn small_image_preview_keeps_size() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let image = copy(&store, 800, 600);
+        let path = preview(&store, &image).unwrap();
+        assert_eq!(image::image_dimensions(&path).unwrap(), (800, 600));
+    }
+
+    #[test]
+    fn preview_is_cached() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let image = copy(&store, 800, 600);
+        let first = preview(&store, &image).unwrap();
+        std::fs::remove_file(store.absolute(&image)).unwrap();
+        assert_eq!(preview(&store, &image).unwrap(), first);
+    }
+
+    #[test]
+    fn preview_missing_copy_is_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let err = preview(&store, "library/0000000000000000.png").unwrap_err();
+        assert!(matches!(err, SliceError::Read(_)), "{err}");
+    }
+
+    #[test]
+    fn preview_rejects_foreign_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().join("store"));
+        std::fs::write(
+            dir.path().join("venku.png"),
+            png_bytes(&pattern(10, 10), None),
+        )
+        .unwrap();
+        assert!(preview(&store, "../venku.png").is_err());
+        assert!(!dir.path().join("nahledy").exists());
+    }
 
     fn tmp_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
         std::fs::read_dir(dir)

@@ -69,10 +69,9 @@ pub fn cut_for_setup(
 }
 
 /// Znovu nakrájí obrázek sestavy z kopie v knihovně. S `Some` krájí podle zadaného
-/// rozmístění (posunutého do počátku) a uloží ho, s `None` podle uloženého (`layout_for`). Sestava bez kopie
-/// v knihovně (neznámá, nakrájená mimo aplikaci, nebo se smazanou kopií) je
-/// `CutError::NoImage`. Zápis je vše, nebo nic jako
-/// u `cut_for_setup`.
+/// rozmístění (posunutého do počátku) a uloží ho, s `None` podle uloženého (`layout_for`).
+/// Sestava bez kopie v knihovně (neznámá, nakrájená mimo aplikaci, nebo se smazanou kopií)
+/// je `CutError::NoImage`. Zápis je vše, nebo nic jako u `cut_for_setup`.
 pub fn recut(
     store: &Store,
     setup: &Setup,
@@ -276,6 +275,10 @@ fn cut_with(
             },
         });
     }
+    // Náhled pro okno; jeho selhání krájení nezastaví (okno ho umí vytvořit znovu).
+    if let Err(e) = library::write_preview(store, &library_file, &loaded.pixels) {
+        eprintln!("náhled obrázku nejde uložit: {e}");
+    }
     let record = StoredSetup {
         id: id.clone(),
         slices: stored,
@@ -463,9 +466,12 @@ mod tests {
         let second = cut_for_setup(&store, &setup, &img, DEFAULT_GAP_MM).unwrap();
         assert!(second.run > first.run);
         let library = store.root().join("library");
+        // Kopie obrázků; podadresář s náhledy se nepočítá.
         let entries: Vec<_> = std::fs::read_dir(&library)
             .unwrap()
-            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .map(|e| e.unwrap())
+            .filter(|e| e.path().is_file())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
             .collect();
         assert_eq!(entries.len(), 1);
         let state = store.load().unwrap();
@@ -874,6 +880,14 @@ mod tests {
         std::fs::write(store.root().join("state.json"), "{").unwrap();
         let err = recut_reason(&store, &two_dells()).unwrap_err();
         assert!(matches!(err, StoreError::Parse(_)));
+    }
+
+    #[test]
+    fn cut_writes_preview() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = cut_two_dells(tmp.path());
+        let image = record_of(&store, &two_dells()).image.unwrap();
+        assert!(store.absolute(&library::preview_file(&image)).is_file());
     }
 
     #[test]
