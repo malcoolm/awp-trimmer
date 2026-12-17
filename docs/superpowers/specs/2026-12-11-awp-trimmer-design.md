@@ -245,6 +245,9 @@ z knihovny, Spouštět po přihlášení (zaškrtávací), Ukončit.
   ztlumený obrázek. Výběr displeje ukáže jeho volby.
 - **Rozmístění** displejů: tažení v okně (#28), doladění zkušebním obrazcem přes celé
   displeje (#30) a přesná čísla v mm včetně rámečků monitoru (#29); detail v jejich návrzích.
+  Okno z #28 (mockup A, `2026-12-17-rozestaveni-v-okne-design.md`): stůl s displeji nad
+  ovládáním, pod stolem poloha vybraného displeje, „Podle systému“ a „Použít“, tabulka
+  displejů pod „Podrobnosti“; knihovna a posun/zoom obrázku přijdou s #19.
 - **Použít** vyrenderuje a nastaví pozadí.
 - **Vizuální styl** (barvy, typografie, světlý/tmavý režim, animace) schvaluje autor nad
   mockupy. Plán má před implementací editoru a knihovny kontrolní bod „schválení mockupů“;

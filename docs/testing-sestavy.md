@@ -177,3 +177,22 @@ s Delly se body projdou znovu po Novém roce.
 | 7 | smažu původní soubor obrázku a zopakuji bod 3 | znovunakrájení funguje z kopie v `library/` || OK (2026-12-17): znovunakrájení z `library/` u notebooku i iPadu |
 | 8 | v okně vyberu velký obrázek (12000 px a víc) a během krájení změním rozlišení Dellu | po dokončení krájení log „sestava se zkontroluje znovu po jeho skončení“, pak „změnilo se rozlišení, obrázek se znovu nakrájí“ a pozadí sedí bez problému v okně || OK (2026-12-17): obrázek 14000 × 9000 px, několik změn rozlišení během krájení, po skončení „sestava se zkontroluje znovu“ a řezy sedí |
 | 9 | smažu soubor kopie obrázku v `library/` a změním rozlišení | okno ukáže jen „Obrázek se po změně displejů nepodařilo znovu nakrájet: sestava nemá obrázek v knihovně, vyberte obrázek znovu“ (bez „Pozadí nejde nastavit“); po výběru obrázku je vše v pořádku || OK (2026-12-17) po opravě: dřív dvě hlášky (problém řezů + zdvojený úvod), teď jediná |
+
+## Rozestavění displejů v okně (story #28)
+
+Příprava: aplikace z `cargo xtask dist` z `main` po story #28, nakrájená sestava notebook +
+iPad přes Sidecar. Log aplikace: spustit `AWP Trimmer.app/Contents/MacOS/awp-trimmer`
+z Terminálu. Na sestavě s Delly se body projdou znovu po Novém roce.
+
+| # | Když … | pak … | Výsledek |
+|---|---|---|---|
+| 1 | otevřu okno | displeje ve skutečných proporcích v uloženém rozmístění, pod nimi náhled obrázku, mimo displeje ztlumený; tabulka displejů je pod „Podrobnosti“ | |
+| 2 | přetáhnu iPad | posouvá se za kurzorem, pod stolem se mění „iPad: x … mm · y … mm“; u hrany nebo středu notebooku se přichytí, s ⌥ ne | |
+| 3 | kliknu na displej a posouvám ho šipkami | 1 mm na stisk, se Shiftem 10 mm, bez přichytávání | |
+| 4 | přetáhnu iPad přes notebook | oba displeje červeně, „Použít“ neaktivní, „Displeje se překrývají“ | |
+| 5 | upravím rozmístění a dám „Použít“ | tlačítko ukáže „Krájím…“, pak pozadí odpovídá náhledu (obraz přes mezeru navazuje), `layout` v `state.json` je nový; „Použít“ je zase neaktivní | |
+| 6 | dám „Podle systému“ | rozmístění odvozené ze systému, „Použít“ aktivní, když se liší od uloženého | |
+| 7 | připojím sestavu bez obrázku (např. s Apple TV) | displeje šedé, nejdou táhnout, „Nejdřív vyberte obrázek“, „Použít“ neaktivní | |
+| 8 | během neuložených úprav odpojím iPad a znovu připojím | okno ukáže novou sestavu, úpravy jsou zahozené; po připojení uložené rozmístění | |
+| 9 | v Nastavení → Monitory přesunu iPad nad notebook | stůl ho po znovunakrájení ukazuje nad notebookem | |
+| 10 | zavřu a znovu otevřu okno uprostřed úprav | neuložené úpravy zůstanou (sestava se nezměnila) | |
