@@ -1,6 +1,7 @@
 //! Jádro AWP Trimmeru: model displejů a sestav, výpočet výřezů a řezů. Bez závislosti na OS.
 
 pub mod adjacency;
+pub mod arrange;
 pub mod crop;
 pub mod cut;
 pub mod display;
