@@ -1,5 +1,6 @@
 //! Ikona v liště s menu: název sestavy (neaktivní), Vybrat obrázek…, Otevřít AWP Trimmer,
-//! Spouštět po přihlášení (zaškrtávací), Ukončit.
+//! Spouštět po přihlášení (zaškrtávací), O aplikaci AWP Trimmer, Nahlásit chybu nebo nápad…,
+//! Ukončit.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -8,7 +9,9 @@ use tauri::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tauri::tray::{TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{App, AppHandle, Manager, Wry, include_image};
 
-use awp_macos::{LoginItem, MainThreadMarker, open_login_items_settings, set_login_item};
+use awp_macos::{
+    LoginItem, MainThreadMarker, open_login_items_settings, set_login_item, show_about_panel,
+};
 
 use super::current::menu_label;
 use super::cut::{menu_item, pick_and_cut};
@@ -19,6 +22,37 @@ use super::watch::refresh;
 const CUT_ID: &str = "vybrat";
 /// Id položky „Spouštět po přihlášení“.
 const LOGIN_ID: &str = "po-prihlaseni";
+/// Id položky „O aplikaci AWP Trimmer“.
+const ABOUT_ID: &str = "o-aplikaci";
+/// Id položky „Nahlásit chybu nebo nápad…“.
+const REPORT_ID: &str = "nahlasit";
+/// Výběr formuláře pro hlášení chyby nebo nápadu (GitHub Issues projektu).
+const REPORT_URL: &str = "https://github.com/malcoolm/awp-trimmer/issues/new/choose";
+/// Jméno aplikace v okně „O aplikaci“.
+const APP_NAME: &str = "AWP Trimmer";
+/// Autor v okně „O aplikaci“.
+const COPYRIGHT: &str = "© 2026 Miroslav Beneš";
+
+/// Otevře okno „O aplikaci“ se jménem, verzí a autorem. Události menu chodí v hlavním
+/// vlákně.
+fn show_about() {
+    match MainThreadMarker::new() {
+        Some(mtm) => show_about_panel(mtm, APP_NAME, env!("CARGO_PKG_VERSION"), COPYRIGHT),
+        None => eprintln!("událost menu nepřišla v hlavním vlákně, okno „O aplikaci“ se neotevře"),
+    }
+}
+
+/// Otevře hlášení chyby nebo nápadu ve výchozím prohlížeči. Na `open` se čeká ve vedlejším
+/// vlákně, aby nezůstal neuklizený proces a hlavní vlákno nečekalo.
+fn open_report() {
+    std::thread::spawn(
+        || match std::process::Command::new("open").arg(REPORT_URL).status() {
+            Ok(status) if status.success() => {}
+            Ok(status) => eprintln!("odkaz na hlášení nejde otevřít: open skončil s {status}"),
+            Err(e) => eprintln!("odkaz na hlášení nejde otevřít: {e}"),
+        },
+    );
+}
 
 /// Menu v liště; ve stavu Tauri, aby šlo po změně sestavy přepsat.
 pub struct TrayMenu {
@@ -81,6 +115,14 @@ pub fn create_tray(app: &App, current: &Result<SetupView, String>) -> tauri::Res
         false,
         None::<&str>,
     )?;
+    let about = MenuItem::with_id(app, ABOUT_ID, "O aplikaci AWP Trimmer", true, None::<&str>)?;
+    let report = MenuItem::with_id(
+        app,
+        REPORT_ID,
+        "Nahlásit chybu nebo nápad…",
+        true,
+        None::<&str>,
+    )?;
     let quit = MenuItem::with_id(app, "ukoncit", "Ukončit", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
@@ -90,6 +132,9 @@ pub fn create_tray(app: &App, current: &Result<SetupView, String>) -> tauri::Res
             &PredefinedMenuItem::separator(app)?,
             &open,
             &login,
+            &PredefinedMenuItem::separator(app)?,
+            &about,
+            &report,
             &PredefinedMenuItem::separator(app)?,
             &quit,
         ],
@@ -129,6 +174,8 @@ fn on_menu_event(app: &AppHandle, event: MenuEvent) {
         }
         CUT_ID => pick_and_cut(app, true),
         LOGIN_ID => toggle_login(app),
+        ABOUT_ID => show_about(),
+        REPORT_ID => open_report(),
         "ukoncit" => app.exit(0),
         _ => {}
     }

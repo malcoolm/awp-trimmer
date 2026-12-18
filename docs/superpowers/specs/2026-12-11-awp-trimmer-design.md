@@ -224,7 +224,9 @@ ji aplikace odvodí z rozlišení a typické hustoty a uživatel ji může oprav
 ### 7.8 Uživatelské rozhraní
 
 **Ikona v liště** (menu): název aktuální sestavy, Otevřít AWP Trimmer, Náhodný obrázek
-z knihovny, Spouštět po přihlášení (zaškrtávací), Ukončit.
+z knihovny, Spouštět po přihlášení (zaškrtávací), O aplikaci AWP Trimmer (systémové okno se
+jménem, verzí a autorem), Nahlásit chybu nebo nápad… (výběr formuláře v GitHub Issues
+v prohlížeči; #31), Ukončit.
 
 **Hlavní okno**:
 

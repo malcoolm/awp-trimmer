@@ -239,3 +239,12 @@ ověří po Novém roce.
 | 5 | posunu do překryvu a Enter | červený nádech, „Rozmístění nejde uložit: Displeje se překrývají“, nic se neuloží || OK (2026-12-18) |
 | 6 | během doladění zavřu notebook (nebo změním rozlišení) | okna zmizí, nic se neuloží || OK (2026-12-18): odpojení iPadu (Sidecar) během doladění, v logu „doladění zrušeno: sestava se změnila“ |
 | 7 | podívám se na horní lištu systému | zda zakrývá horní pruh obrazce (jen poznamenat) a v logu aplikace není řádek ‚doladění: okno … leží … místo …‘ (okno nepokrývá přesně displej) || OK (2026-12-18): bez připomínek, v logu žádná hláška o poloze okna |
+
+## O aplikaci a hlášení (story #31)
+
+Ověřeno 2026-12-18 na notebooku autora, macOS 27.3, aplikace z `cargo xtask dev` z `main`.
+
+| # | Když … | pak … | Výsledek |
+|---|---|---|---|
+| 1 | v menu v liště zvolím „O aplikaci AWP Trimmer“ | systémové okno navrchu (ne za ostatními okny) se jménem AWP Trimmer, verzí a „© 2026 Miroslav Beneš“ || OK (2026-12-18): dřív se okno otevíralo za ostatními, teď aplikace před otevřením přejde do popředí |
+| 2 | zvolím „Nahlásit chybu nebo nápad…“ | v prohlížeči se otevře výběr formuláře (Chyba / Nápad) v Issues projektu || OK (2026-12-18) |
