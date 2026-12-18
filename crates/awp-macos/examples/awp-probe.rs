@@ -89,6 +89,7 @@ mod probe {
                     &setup,
                     gap(mezera)?,
                     &std::collections::BTreeMap::new(),
+                    &std::collections::BTreeMap::new(),
                 );
                 let rects: Vec<_> = setup
                     .displays

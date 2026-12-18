@@ -675,7 +675,7 @@ mod tests {
 
         fn prepare(displays: &[Display], gap: f64) -> Prepared {
             let setup = Setup::from_displays(displays);
-            let layout = derive_layout(&setup, gap, &BTreeMap::new());
+            let layout = derive_layout(&setup, gap, &BTreeMap::new(), &BTreeMap::new());
             let all: BTreeSet<_> = setup.displays.iter().map(|d| d.member.clone()).collect();
             let area = continuous_area(&layout, &all).unwrap();
             Prepared {

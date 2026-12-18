@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::adjacency::{Adjacency, Side, adjacencies, edges};
+use crate::bezel::MemberBezels;
 use crate::display::PointRect;
 use crate::setup::{Setup, SetupMember};
 use crate::size::display_size_mm;
@@ -69,7 +70,8 @@ pub enum LayoutOutcome {
 pub fn layout_for(
     setup: &Setup,
     stored: Option<&StoredLayout>,
-    gap_mm: f64,
+    default_gap_mm: f64,
+    bezels: &MemberBezels,
     diagonals: &BTreeMap<SetupMember, f64>,
 ) -> (StoredLayout, LayoutOutcome) {
     let adjacency = adjacencies(setup);
@@ -82,7 +84,7 @@ pub fn layout_for(
     };
     let fresh = StoredLayout {
         adjacency,
-        layout: derive_layout(setup, gap_mm, diagonals),
+        layout: derive_layout(setup, default_gap_mm, bezels, diagonals),
     };
     (fresh, outcome)
 }
@@ -109,17 +111,52 @@ pub(crate) fn same_sizes(
     })
 }
 
-/// Odvodí fyzické rozložení sestavy. `gap_mm` je mezera mezi sousedy (rámečky); záporná,
-/// neplatná nebo větší než 1 m se bere jako 0. `diagonals`: úhlopříčky zadané uživatelem podle člena.
+/// Mezery mezi sousedy z rámečků členů: součet přilehlých rámečků, nezadaný (nebo neplatný)
+/// rámeček je polovina výchozí mezery.
+struct Gaps<'a> {
+    setup: &'a Setup,
+    bezels: &'a MemberBezels,
+    /// Platná výchozí mezera.
+    default: f64,
+}
+
+impl Gaps<'_> {
+    /// Rámeček displeje `i` na straně `side`.
+    fn bezel(&self, i: usize, side: Side) -> f64 {
+        self.bezels
+            .get(&self.setup.displays[i].member)
+            .and_then(|b| b.side(side))
+            .filter(|v| v.is_finite() && (0.0..=MAX_GAP_MM).contains(v))
+            .unwrap_or(self.default / 2.0)
+    }
+
+    /// Mezera mezi displejem `parent` a displejem `child`, který leží na straně `side`
+    /// rodiče.
+    fn between(&self, parent: usize, child: usize, side: Side) -> f64 {
+        self.bezel(parent, side) + self.bezel(child, side.opposite())
+    }
+}
+
+/// Odvodí fyzické rozložení sestavy. Mezera mezi sousedy je součet jejich přilehlých
+/// rámečků (`bezels`, zobrazená orientace); nezadaný rámeček je `default_gap_mm / 2`.
+/// Výchozí mezera záporná, neplatná nebo větší než 1 m se bere jako 0.
+/// `diagonals`: úhlopříčky zadané uživatelem podle člena.
 pub fn derive_layout(
     setup: &Setup,
-    gap_mm: f64,
+    default_gap_mm: f64,
+    bezels: &MemberBezels,
     diagonals: &BTreeMap<SetupMember, f64>,
 ) -> PhysicalLayout {
-    let gap = if gap_mm.is_finite() && gap_mm > 0.0 && gap_mm <= MAX_GAP_MM {
-        gap_mm
+    let gap = if default_gap_mm.is_finite() && default_gap_mm > 0.0 && default_gap_mm <= MAX_GAP_MM
+    {
+        default_gap_mm
     } else {
         0.0
+    };
+    let gaps = Gaps {
+        setup,
+        bezels,
+        default: gap,
     };
     let n = setup.displays.len();
     let mut rects: Vec<Option<RectMm>> = vec![None; n];
@@ -178,6 +215,7 @@ pub fn derive_layout(
                         pt: setup.displays[p].display.frame,
                         side,
                         shared,
+                        gap: gaps.between(p, child, side),
                     })
                 })
                 .collect();
@@ -185,7 +223,6 @@ pub fn derive_layout(
                 &contacts,
                 &setup.displays[child].display.frame,
                 sizes[child],
-                gap,
             ));
         }
         // Displej, který s umístěnými nesousedí: k nejbližšímu umístěnému podle polohy
@@ -193,7 +230,7 @@ pub fn derive_layout(
         let Some(i) = (0..n).find(|&i| rects[i].is_none()) else {
             break;
         };
-        rects[i] = Some(place_detached(setup, &rects, i, sizes[i], gap));
+        rects[i] = Some(place_detached(&gaps, &rects, i, sizes[i]));
     }
 
     let placed: Vec<RectMm> = rects.into_iter().flatten().collect();
@@ -217,19 +254,20 @@ pub fn derive_layout(
 }
 
 /// Umístěný soused dítěte: jeho obdélník v mm a v bodech, strana souseda, na které dítě
-/// leží, a délka společné hrany v bodech.
+/// leží, délka společné hrany v bodech a mezera mezi nimi v mm.
 struct Contact {
     mm: RectMm,
     pt: PointRect,
     side: Side,
     shared: f64,
+    gap: f64,
 }
 
 /// Umístí dítě podle umístěných sousedů. Každou osu určí nejdelší pevný dotyk na ní
 /// (soused vlevo/vpravo určí x, nad/pod y); osu bez pevného dotyku určí zarovnání podél
 /// hrany souseda s nejdelší hranou. Tak se dva displeje vedle sebe pod velkým displejem
 /// dotknou i v mm, místo aby se překryly nebo rozjely.
-fn place(contacts: &[Contact], c_pt: &PointRect, size: (f64, f64), gap: f64) -> RectMm {
+fn place(contacts: &[Contact], c_pt: &PointRect, size: (f64, f64)) -> RectMm {
     let (w, h) = size;
     let best = |sides: [Side; 2]| {
         contacts
@@ -240,8 +278,8 @@ fn place(contacts: &[Contact], c_pt: &PointRect, size: (f64, f64), gap: f64) -> 
     let horizontal = best([Side::Left, Side::Right]);
     let vertical = best([Side::Top, Side::Bottom]);
     let x = match (horizontal, vertical) {
-        (Some(c), _) if c.side == Side::Right => c.mm.x + c.mm.width + gap,
-        (Some(c), _) => c.mm.x - gap - w,
+        (Some(c), _) if c.side == Side::Right => c.mm.x + c.mm.width + c.gap,
+        (Some(c), _) => c.mm.x - c.gap - w,
         (None, Some(c)) => along(
             (c.mm.x, c.mm.width),
             (c.pt.x, c.pt.width),
@@ -251,8 +289,8 @@ fn place(contacts: &[Contact], c_pt: &PointRect, size: (f64, f64), gap: f64) -> 
         (None, None) => 0.0,
     };
     let y = match (vertical, horizontal) {
-        (Some(c), _) if c.side == Side::Bottom => c.mm.y + c.mm.height + gap,
-        (Some(c), _) => c.mm.y - gap - h,
+        (Some(c), _) if c.side == Side::Bottom => c.mm.y + c.mm.height + c.gap,
+        (Some(c), _) => c.mm.y - c.gap - h,
         (None, Some(c)) => along(
             (c.mm.y, c.mm.height),
             (c.pt.y, c.pt.height),
@@ -272,19 +310,15 @@ fn place(contacts: &[Contact], c_pt: &PointRect, size: (f64, f64), gap: f64) -> 
 /// Umístí displej, který s umístěnými nesousedí, k nejbližšímu z nich podle středů v bodech:
 /// na každé ose vedle něj, když tak leží i v bodech, jinak podle zarovnání. Když by
 /// se překrýval (nebo má neplatný rámec), dá se vpravo od všech umístěných.
-fn place_detached(
-    setup: &Setup,
-    rects: &[Option<RectMm>],
-    i: usize,
-    size: (f64, f64),
-    gap: f64,
-) -> RectMm {
+fn place_detached(gaps: &Gaps<'_>, rects: &[Option<RectMm>], i: usize, size: (f64, f64)) -> RectMm {
+    let setup = gaps.setup;
     let (w, h) = size;
     let c_pt = setup.displays[i].display.frame;
-    let placed: Vec<(RectMm, PointRect)> = rects
+    let placed: Vec<(usize, RectMm, PointRect)> = rects
         .iter()
         .zip(&setup.displays)
-        .filter_map(|(r, d)| r.map(|mm| (mm, d.display.frame)))
+        .enumerate()
+        .filter_map(|(j, (r, d))| r.map(|mm| (j, mm, d.display.frame)))
         .collect();
     let finite = [c_pt.x, c_pt.y, c_pt.width, c_pt.height]
         .iter()
@@ -296,33 +330,45 @@ fn place_detached(
             let (ox, oy) = center(&c_pt);
             (cx - ox).hypot(cy - oy)
         };
-        dist(&a.1).total_cmp(&dist(&b.1))
+        dist(&a.2).total_cmp(&dist(&b.2))
     });
-    let beside = |c0: f64, c_len: f64, q0: f64, q_len: f64, q_mm: (f64, f64), len_mm: f64| {
+    // `after`/`before`: strana souseda `q`, za kterou / před kterou dítě na ose leží.
+    let beside = |c0: f64,
+                  c_len: f64,
+                  q: usize,
+                  q0: f64,
+                  q_len: f64,
+                  q_mm: (f64, f64),
+                  len_mm: f64,
+                  (after, before): (Side, Side)| {
         if c0 >= q0 + q_len - SNAP_TOLERANCE_PT {
-            Some(q_mm.0 + q_mm.1 + gap)
+            Some(q_mm.0 + q_mm.1 + gaps.between(q, i, after))
         } else if c0 + c_len <= q0 + SNAP_TOLERANCE_PT {
-            Some(q_mm.0 - gap - len_mm)
+            Some(q_mm.0 - gaps.between(q, i, before) - len_mm)
         } else {
             None
         }
     };
-    let candidate = nearest.filter(|_| finite).and_then(|(q_mm, q_pt)| {
+    let candidate = nearest.filter(|_| finite).and_then(|&(q, q_mm, q_pt)| {
         let bx = beside(
             c_pt.x,
             c_pt.width,
+            q,
             q_pt.x,
             q_pt.width,
             (q_mm.x, q_mm.width),
             w,
+            (Side::Right, Side::Left),
         );
         let by = beside(
             c_pt.y,
             c_pt.height,
+            q,
             q_pt.y,
             q_pt.height,
             (q_mm.y, q_mm.height),
             h,
+            (Side::Bottom, Side::Top),
         );
         if bx.is_none() && by.is_none() {
             return None;
@@ -352,18 +398,18 @@ fn place_detached(
         Some(r)
             if r.x.is_finite()
                 && r.y.is_finite()
-                && !placed.iter().any(|(q, _)| overlap(*q, r)) =>
+                && !placed.iter().any(|(_, q, _)| overlap(*q, r)) =>
         {
             r
         }
         _ => {
             let right = placed
                 .iter()
-                .map(|(r, _)| r.x + r.width)
+                .map(|(_, r, _)| r.x + r.width)
                 .fold(f64::MIN, f64::max);
-            let top = placed.iter().map(|(r, _)| r.y).fold(f64::MAX, f64::min);
+            let top = placed.iter().map(|(_, r, _)| r.y).fold(f64::MAX, f64::min);
             RectMm {
-                x: right + gap,
+                x: right + gaps.default,
                 y: top,
                 width: w,
                 height: h,
@@ -404,7 +450,8 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
-    use crate::display::Display;
+    use crate::bezel::SideBezels;
+    use crate::display::{Display, DisplayIdentity};
     use crate::fixtures::*;
     use crate::setup::Setup;
 
@@ -443,8 +490,138 @@ mod tests {
 
     fn layout(displays: &[Display], gap: f64) -> (Setup, PhysicalLayout) {
         let setup = Setup::from_displays(displays);
-        let layout = derive_layout(&setup, gap, &BTreeMap::new());
+        let layout = derive_layout(&setup, gap, &BTreeMap::new(), &BTreeMap::new());
         (setup, layout)
+    }
+
+    fn bezels(setup: &Setup, entries: &[(DisplayIdentity, SideBezels)]) -> MemberBezels {
+        entries
+            .iter()
+            .map(|(id, b)| (member(setup, id), *b))
+            .collect()
+    }
+
+    fn with_bezels(
+        displays: &[Display],
+        entries: &[(DisplayIdentity, SideBezels)],
+    ) -> (Setup, PhysicalLayout) {
+        let setup = Setup::from_displays(displays);
+        let b = bezels(&setup, entries);
+        let layout = derive_layout(&setup, 15.0, &b, &BTreeMap::new());
+        (setup, layout)
+    }
+
+    fn two_dells() -> Vec<Display> {
+        vec![dell(2, DELL_L, 0.0, 0.0), dell(3, DELL_R, 1920.0, 0.0)]
+    }
+
+    /// Mezera mezi pravou hranou levého Dellu a levou hranou pravého.
+    fn dell_gap(s: &Setup, l: &PhysicalLayout) -> f64 {
+        let (left, right) = (rect_of(l, s, 2), rect_of(l, s, 3));
+        right.x - (left.x + left.width)
+    }
+
+    #[test]
+    fn no_bezels_match_uniform_gap() {
+        let (s, uniform) = layout(&two_dells(), 10.0);
+        let five = SideBezels {
+            right: Some(5.0),
+            left: Some(5.0),
+            ..SideBezels::default()
+        };
+        let (_, l) = with_bezels(&two_dells(), &[(DELL_L, five), (DELL_R, five)]);
+        assert_eq!(l, uniform);
+        assert!(close(dell_gap(&s, &l), 10.0));
+    }
+
+    #[test]
+    fn gap_is_sum_of_adjacent_bezels() {
+        let left = SideBezels {
+            right: Some(4.0),
+            left: Some(100.0),
+            ..SideBezels::default()
+        };
+        let right = SideBezels {
+            left: Some(6.0),
+            right: Some(100.0),
+            ..SideBezels::default()
+        };
+        let (s, l) = with_bezels(&two_dells(), &[(DELL_L, left), (DELL_R, right)]);
+        assert!(close(dell_gap(&s, &l), 10.0), "{l:?}");
+    }
+
+    #[test]
+    fn one_entered_side_uses_default_for_other() {
+        let left = SideBezels {
+            right: Some(4.0),
+            ..SideBezels::default()
+        };
+        let (s, l) = with_bezels(&two_dells(), &[(DELL_L, left)]);
+        assert!(close(dell_gap(&s, &l), 11.5), "{l:?}");
+    }
+
+    #[test]
+    fn invalid_bezel_counts_as_unset() {
+        let bad = SideBezels {
+            right: Some(-3.0),
+            ..SideBezels::default()
+        };
+        let (s, l) = with_bezels(&two_dells(), &[(DELL_L, bad)]);
+        assert!(close(dell_gap(&s, &l), 15.0), "{l:?}");
+    }
+
+    #[test]
+    fn vertical_gap_uses_top_and_bottom() {
+        let displays = [
+            dell(2, DELL_L, 0.0, 0.0),
+            notebook((204.0, 1080.0, 1512.0, 982.0)),
+        ];
+        let d = SideBezels {
+            bottom: Some(20.0),
+            ..SideBezels::default()
+        };
+        let nb = SideBezels {
+            top: Some(5.0),
+            ..SideBezels::default()
+        };
+        let (s, l) = with_bezels(&displays, &[(DELL_L, d), (BUILTIN, nb)]);
+        let (dl, n) = (rect_of(&l, &s, 2), rect_of(&l, &s, 1));
+        assert!(close(n.y - (dl.y + dl.height), 25.0), "{l:?}");
+    }
+
+    #[test]
+    fn detached_display_uses_bezels() {
+        // Notebook je v bodech vpravo od Dellu, ale nedotýká se ho.
+        let displays = [
+            dell(2, DELL_L, 0.0, 0.0),
+            notebook((2000.0, 0.0, 1512.0, 982.0)),
+        ];
+        let d = SideBezels {
+            right: Some(3.0),
+            ..SideBezels::default()
+        };
+        let nb = SideBezels {
+            left: Some(2.0),
+            ..SideBezels::default()
+        };
+        let (s, l) = with_bezels(&displays, &[(DELL_L, d), (BUILTIN, nb)]);
+        let (dl, n) = (rect_of(&l, &s, 2), rect_of(&l, &s, 1));
+        assert!(close(n.x - (dl.x + dl.width), 5.0), "{l:?}");
+    }
+
+    #[test]
+    fn stored_layout_ignores_new_bezels() {
+        let setup = Setup::from_displays(&two_dells());
+        let (stored, _) = layout_for(&setup, None, 15.0, &BTreeMap::new(), &BTreeMap::new());
+        let wide = SideBezels {
+            right: Some(50.0),
+            left: Some(50.0),
+            ..SideBezels::default()
+        };
+        let b = bezels(&setup, &[(DELL_L, wide), (DELL_R, wide)]);
+        let (again, outcome) = layout_for(&setup, Some(&stored), 15.0, &b, &BTreeMap::new());
+        assert_eq!(outcome, LayoutOutcome::Reused);
+        assert_eq!(again, stored);
     }
 
     #[test]
@@ -588,12 +765,12 @@ mod tests {
     #[test]
     fn resolution_change_reuses_stored_layout() {
         let none = BTreeMap::new();
-        let (stored, outcome) = layout_for(&verified_setup(), None, 0.0, &none);
+        let (stored, outcome) = layout_for(&verified_setup(), None, 0.0, &BTreeMap::new(), &none);
         assert_eq!(outcome, LayoutOutcome::Derived);
         let mut displays = verified_displays();
         displays[0] = notebook((0.0, 0.0, 1800.0, 1169.0));
         let changed = Setup::from_displays(&displays);
-        let (again, outcome) = layout_for(&changed, Some(&stored), 0.0, &none);
+        let (again, outcome) = layout_for(&changed, Some(&stored), 0.0, &BTreeMap::new(), &none);
         assert_eq!(outcome, LayoutOutcome::Reused);
         assert_eq!(again, stored);
     }
@@ -602,14 +779,19 @@ mod tests {
     fn slightly_different_reported_size_reuses_layout() {
         // macOS hlásí v jiném režimu trochu jinou velikost (Dell 1280×720: 533×300 mm).
         let none = BTreeMap::new();
-        let (stored, _) = layout_for(&verified_setup(), None, 0.0, &none);
+        let (stored, _) = layout_for(&verified_setup(), None, 0.0, &BTreeMap::new(), &none);
         let mut displays = verified_displays();
         displays[2].physical_mm = Some(crate::display::SizeMm {
             width: 532.984,
             height: 299.803,
         });
-        let (again, outcome) =
-            layout_for(&Setup::from_displays(&displays), Some(&stored), 0.0, &none);
+        let (again, outcome) = layout_for(
+            &Setup::from_displays(&displays),
+            Some(&stored),
+            0.0,
+            &BTreeMap::new(),
+            &none,
+        );
         assert_eq!(outcome, LayoutOutcome::Reused);
         assert_eq!(again, stored);
     }
@@ -617,11 +799,16 @@ mod tests {
     #[test]
     fn moved_display_relayouts_with_notice() {
         let none = BTreeMap::new();
-        let (stored, _) = layout_for(&verified_setup(), None, 0.0, &none);
+        let (stored, _) = layout_for(&verified_setup(), None, 0.0, &BTreeMap::new(), &none);
         let mut displays = verified_displays();
         displays[0] = notebook((2760.0, 0.0, 1512.0, 982.0));
-        let (again, outcome) =
-            layout_for(&Setup::from_displays(&displays), Some(&stored), 0.0, &none);
+        let (again, outcome) = layout_for(
+            &Setup::from_displays(&displays),
+            Some(&stored),
+            0.0,
+            &BTreeMap::new(),
+            &none,
+        );
         assert_eq!(outcome, LayoutOutcome::AdjacencyChanged);
         assert_ne!(again.layout, stored.layout);
     }
@@ -629,9 +816,9 @@ mod tests {
     #[test]
     fn changed_diagonal_relayouts_without_notice() {
         let setup = verified_setup();
-        let (stored, _) = layout_for(&setup, None, 0.0, &BTreeMap::new());
+        let (stored, _) = layout_for(&setup, None, 0.0, &BTreeMap::new(), &BTreeMap::new());
         let diagonals: BTreeMap<_, _> = [(member(&setup, &DELL_L), 27.0)].into_iter().collect();
-        let (again, outcome) = layout_for(&setup, Some(&stored), 0.0, &diagonals);
+        let (again, outcome) = layout_for(&setup, Some(&stored), 0.0, &BTreeMap::new(), &diagonals);
         assert_eq!(outcome, LayoutOutcome::Derived);
         assert_ne!(again.layout, stored.layout);
     }
@@ -768,7 +955,7 @@ mod tests {
     fn diagonal_override_changes_size() {
         let setup = Setup::from_displays(&[dell(2, DELL_L, 0.0, 0.0)]);
         let diagonals: BTreeMap<_, _> = [(member(&setup, &DELL_L), 27.0)].into_iter().collect();
-        let l = derive_layout(&setup, 0.0, &diagonals);
+        let l = derive_layout(&setup, 0.0, &BTreeMap::new(), &diagonals);
         assert!(
             close(l.displays[0].rect.width, 597.726),
             "{:?}",

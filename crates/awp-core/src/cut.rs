@@ -8,6 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::adjacency::adjacencies;
 use crate::arrange::{normalized, overlaps};
+use crate::bezel::member_bezels;
 use crate::crop::{continuous_area, default_crop, low_resolution};
 use crate::display::PixelSize;
 use crate::layout::{LayoutOutcome, PhysicalLayout, StoredLayout, layout_for, same_sizes};
@@ -130,7 +131,14 @@ pub fn recut_reason(store: &Store, setup: &Setup) -> Result<Option<RecutReason>,
         return Ok(None);
     };
     if let Some(layout) = &stored.layout {
-        let (_, outcome) = layout_for(setup, Some(layout), DEFAULT_GAP_MM, &BTreeMap::new());
+        let bezels = member_bezels(&state.monitors, setup);
+        let (_, outcome) = layout_for(
+            setup,
+            Some(layout),
+            DEFAULT_GAP_MM,
+            &bezels,
+            &BTreeMap::new(),
+        );
         if outcome != LayoutOutcome::Reused {
             return Ok(Some(RecutReason::Layout));
         }
@@ -211,7 +219,8 @@ fn cut_with(
         Some(layout) => layout,
         None => {
             let stored = state.find(&setup.id()).and_then(|s| s.layout.as_ref());
-            layout_for(setup, stored, default_gap_mm, &BTreeMap::new())
+            let bezels = member_bezels(&state.monitors, setup);
+            layout_for(setup, stored, default_gap_mm, &bezels, &BTreeMap::new())
                 .0
                 .layout
         }
@@ -348,6 +357,37 @@ mod tests {
             .root()
             .join("rendered")
             .join(crate::store::setup_key(&setup.id()))
+    }
+
+    #[test]
+    fn cut_uses_bezels_from_state() {
+        use crate::bezel::{SideBezels, set_member_bezels};
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::new(tmp.path().join("store"));
+        let setup = two_dells();
+        let right = SideBezels {
+            right: Some(1.0),
+            ..SideBezels::default()
+        };
+        let left = SideBezels {
+            left: Some(2.0),
+            ..SideBezels::default()
+        };
+        store
+            .update(|s| {
+                set_member_bezels(&mut s.monitors, &setup.displays[0].member, right);
+                set_member_bezels(&mut s.monitors, &setup.displays[1].member, left);
+            })
+            .unwrap();
+        let img = image_file(tmp.path(), "a.png", 400, 100);
+        cut_for_setup(&store, &setup, &img, DEFAULT_GAP_MM).unwrap();
+        let state = store.load().unwrap();
+        let stored = state.find(&setup.id()).unwrap().layout.as_ref().unwrap();
+        let (a, b) = (
+            stored.layout.displays[0].rect,
+            stored.layout.displays[1].rect,
+        );
+        assert!((b.x - (a.x + a.width) - 3.0).abs() < 1e-9, "{stored:?}");
     }
 
     #[test]
@@ -525,7 +565,7 @@ mod tests {
 
     /// Odvozené rozmístění `setup` s pravým Dellem (druhý v pořadí sestavy) posunutým o 40 mm.
     fn moved_layout(setup: &Setup) -> PhysicalLayout {
-        let mut layout = derive_layout(setup, DEFAULT_GAP_MM, &BTreeMap::new());
+        let mut layout = derive_layout(setup, DEFAULT_GAP_MM, &BTreeMap::new(), &BTreeMap::new());
         layout.displays[1].rect.x += 40.0;
         layout
     }
@@ -541,7 +581,7 @@ mod tests {
             record_of(&store, &setup).layout,
             Some(StoredLayout {
                 adjacency: adjacencies(&setup),
-                layout: derive_layout(&setup, DEFAULT_GAP_MM, &BTreeMap::new()),
+                layout: derive_layout(&setup, DEFAULT_GAP_MM, &BTreeMap::new(), &BTreeMap::new()),
             })
         );
     }
@@ -610,7 +650,7 @@ mod tests {
         assert_eq!(stored.adjacency, adjacencies(&setup));
         assert_eq!(
             stored.layout,
-            derive_layout(&setup, DEFAULT_GAP_MM, &BTreeMap::new())
+            derive_layout(&setup, DEFAULT_GAP_MM, &BTreeMap::new(), &BTreeMap::new())
         );
     }
 

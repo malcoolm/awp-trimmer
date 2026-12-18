@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use std::collections::BTreeMap;
 
+use crate::bezel::member_bezels;
 use crate::cut::DEFAULT_GAP_MM;
 use crate::display::{PixelSize, Rotation, SizeMm};
 use crate::layout::{LayoutOutcome, PhysicalLayout, derive_layout, layout_for};
@@ -63,7 +64,14 @@ pub fn layout_view(store: &Store, setup: &Setup) -> Result<LayoutView, StoreErro
     let state = store.load()?;
     let stored = state.find(&setup.id());
     let stored_layout = stored.and_then(|s| s.layout.as_ref());
-    let (layout, outcome) = layout_for(setup, stored_layout, DEFAULT_GAP_MM, &BTreeMap::new());
+    let bezels = member_bezels(&state.monitors, setup);
+    let (layout, outcome) = layout_for(
+        setup,
+        stored_layout,
+        DEFAULT_GAP_MM,
+        &bezels,
+        &BTreeMap::new(),
+    );
     let image = stored
         .and_then(|s| s.image.as_deref())
         .filter(|image| is_plain_relative(image))
@@ -76,7 +84,7 @@ pub fn layout_view(store: &Store, setup: &Setup) -> Result<LayoutView, StoreErro
             .map(|d| display_name(&d.display.name))
             .collect(),
         layout: layout.layout,
-        system: derive_layout(setup, DEFAULT_GAP_MM, &BTreeMap::new()),
+        system: derive_layout(setup, DEFAULT_GAP_MM, &bezels, &BTreeMap::new()),
         saved: stored_layout.is_some() && outcome == LayoutOutcome::Reused,
         image,
     })
@@ -322,7 +330,47 @@ mod tests {
         }
 
         fn derived(setup: &Setup) -> PhysicalLayout {
-            derive_layout(setup, DEFAULT_GAP_MM, &BTreeMap::new())
+            derive_layout(setup, DEFAULT_GAP_MM, &BTreeMap::new(), &BTreeMap::new())
+        }
+
+        /// Rámečky levého Dellu vpravo 2 mm a pravého vlevo 3 mm ve stavu.
+        fn store_bezels(store: &Store, setup: &Setup) {
+            use crate::bezel::{SideBezels, set_member_bezels};
+            let side = |left, right| SideBezels {
+                left,
+                right,
+                ..SideBezels::default()
+            };
+            store
+                .update(|s| {
+                    set_member_bezels(
+                        &mut s.monitors,
+                        &setup.displays[0].member,
+                        side(None, Some(2.0)),
+                    );
+                    set_member_bezels(
+                        &mut s.monitors,
+                        &setup.displays[1].member,
+                        side(Some(3.0), None),
+                    );
+                })
+                .unwrap();
+        }
+
+        fn gap(layout: &PhysicalLayout) -> f64 {
+            let (a, b) = (layout.displays[0].rect, layout.displays[1].rect);
+            b.x - (a.x + a.width)
+        }
+
+        #[test]
+        fn layout_view_system_uses_bezels() {
+            let tmp = tempfile::tempdir().unwrap();
+            let store = Store::new(tmp.path().join("store"));
+            let setup = two_dells();
+            store_bezels(&store, &setup);
+            let view = layout_view(&store, &setup).unwrap();
+            assert!((gap(&view.system) - 5.0).abs() < 1e-9, "{:?}", view.system);
+            assert!((gap(&view.layout) - 5.0).abs() < 1e-9, "{:?}", view.layout);
         }
 
         #[test]

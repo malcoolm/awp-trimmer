@@ -519,7 +519,7 @@ mod tests {
         let mut with_layout = stored(1);
         with_layout.layout = Some(StoredLayout {
             adjacency: adjacencies(&setup),
-            layout: derive_layout(&setup, 15.0, &BTreeMap::new()),
+            layout: derive_layout(&setup, 15.0, &BTreeMap::new(), &BTreeMap::new()),
         });
         store.update(|s| s.record(with_layout.clone())).unwrap();
         assert_eq!(

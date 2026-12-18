@@ -531,7 +531,7 @@ mod tests {
 
         fn verified() -> (Setup, PhysicalLayout, BTreeSet<SetupMember>) {
             let setup = verified_setup();
-            let layout = derive_layout(&setup, 0.0, &BTreeMap::new());
+            let layout = derive_layout(&setup, 0.0, &BTreeMap::new(), &BTreeMap::new());
             let all = setup.displays.iter().map(|d| d.member.clone()).collect();
             (setup, layout, all)
         }
@@ -663,7 +663,7 @@ mod tests {
         #[test]
         fn exact_resolution_is_not_low() {
             let setup = Setup::from_displays(&[dell(2, DELL_L, 0.0, 0.0)]);
-            let layout = derive_layout(&setup, 0.0, &BTreeMap::new());
+            let layout = derive_layout(&setup, 0.0, &BTreeMap::new(), &BTreeMap::new());
             let members: BTreeSet<_> = [member(&setup, &DELL_L)].into();
             let area = layout.displays[0].rect;
             let image = px(1920, 1080);
@@ -674,7 +674,7 @@ mod tests {
         #[test]
         fn slightly_small_image_is_reported() {
             let setup = Setup::from_displays(&[dell(2, DELL_L, 0.0, 0.0)]);
-            let layout = derive_layout(&setup, 0.0, &BTreeMap::new());
+            let layout = derive_layout(&setup, 0.0, &BTreeMap::new(), &BTreeMap::new());
             let members: BTreeSet<_> = [member(&setup, &DELL_L)].into();
             let area = layout.displays[0].rect;
             let image = px(1880, 1058);
