@@ -6,6 +6,7 @@ use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
+use crate::bezel::StoredMonitor;
 use crate::display::PixelSize;
 use crate::layout::StoredLayout;
 use crate::setup::{Setup, SetupId, SetupMember};
@@ -44,6 +45,9 @@ pub struct StoredSetup {
 pub struct State {
     pub version: u32,
     pub setups: Vec<StoredSetup>,
+    /// Rámečky monitorů (#29); starý stav je nemá.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub monitors: Vec<StoredMonitor>,
 }
 
 impl Default for State {
@@ -51,6 +55,7 @@ impl Default for State {
         State {
             version: STATE_VERSION,
             setups: Vec::new(),
+            monitors: Vec::new(),
         }
     }
 }

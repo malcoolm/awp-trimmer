@@ -128,7 +128,11 @@ pub fn desk_view_after_move(
         && bounds.y >= current.y
         && bounds.x + bounds.width <= current.x + current.width
         && bounds.y + bounds.height <= current.y + current.height;
-    if fits { Some(current) } else { desk_view(rects) }
+    if fits {
+        Some(current)
+    } else {
+        desk_view(rects)
+    }
 }
 
 /// Nejmenší obdélník, který obsahuje všechny `rects`.

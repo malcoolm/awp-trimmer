@@ -2,6 +2,7 @@
 
 pub mod adjacency;
 pub mod arrange;
+pub mod bezel;
 pub mod crop;
 pub mod cut;
 pub mod display;
