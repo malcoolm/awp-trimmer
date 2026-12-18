@@ -183,16 +183,19 @@ s Delly se body projdou znovu po Novém roce.
 Příprava: aplikace z `cargo xtask dist` z `main` po story #28, nakrájená sestava notebook +
 iPad přes Sidecar. Log aplikace: spustit `AWP Trimmer.app/Contents/MacOS/awp-trimmer`
 z Terminálu. Na sestavě s Delly se body projdou znovu po Novém roce.
+Ověřeno 2026-12-18 na domácí sestavě autora (notebook + iPad přes Sidecar), macOS 27.3,
+aplikace z `cargo xtask dist` z `main` po opravě výřezu stolu. Bod 7 se ověří po Novém roce
+na sestavě s Delly (doma není sestava bez obrázku).
 
 | # | Když … | pak … | Výsledek |
 |---|---|---|---|
-| 1 | otevřu okno | displeje ve skutečných proporcích v uloženém rozmístění, pod nimi náhled obrázku, mimo displeje ztlumený; tabulka displejů je pod „Podrobnosti“ | |
-| 2 | přetáhnu iPad | posouvá se za kurzorem, pod stolem se mění „iPad: x … mm · y … mm“; u hrany nebo středu notebooku se přichytí, s ⌥ ne | |
-| 3 | kliknu na displej a posouvám ho šipkami | 1 mm na stisk, se Shiftem 10 mm, bez přichytávání; druhý displej na stole stojí, dokud iPad nevyjede ze stolu (pak se stůl jednou přepočítá) | |
-| 4 | přetáhnu iPad přes notebook | oba displeje červeně, „Použít“ neaktivní, „Displeje se překrývají“ | |
-| 5 | upravím rozmístění a dám „Použít“ | tlačítko ukáže „Krájím…“, pak pozadí odpovídá náhledu (obraz přes mezeru navazuje), `layout` v `state.json` je nový; „Použít“ je zase neaktivní | |
-| 6 | dám „Podle systému“ | rozmístění odvozené ze systému, „Použít“ aktivní, když se liší od uloženého | |
-| 7 | připojím sestavu bez obrázku (např. s Apple TV) | displeje šedé, nejdou táhnout, „Nejdřív vyberte obrázek“, „Použít“ neaktivní | |
-| 8 | během neuložených úprav odpojím iPad a znovu připojím | okno ukáže novou sestavu, úpravy jsou zahozené; po připojení uložené rozmístění | |
-| 9 | v Nastavení → Monitory přesunu iPad nad notebook | stůl ho po znovunakrájení ukazuje nad notebookem | |
-| 10 | zavřu a znovu otevřu okno uprostřed úprav | neuložené úpravy zůstanou (sestava se nezměnila) | |
+| 1 | otevřu okno | displeje ve skutečných proporcích v uloženém rozmístění, pod nimi náhled obrázku, mimo displeje ztlumený; tabulka displejů je pod „Podrobnosti“ || OK (2026-12-18) |
+| 2 | přetáhnu iPad | posouvá se za kurzorem, pod stolem se mění „iPad: x … mm · y … mm“; u hrany nebo středu notebooku se přichytí, s ⌥ ne || OK (2026-12-18) |
+| 3 | kliknu na displej a posouvám ho šipkami | 1 mm na stisk, se Shiftem 10 mm, bez přichytávání; druhý displej na stole stojí, dokud iPad nevyjede ze stolu (pak se stůl jednou přepočítá) || OK (2026-12-18) po opravě: dřív se stůl přepočítal po každém posunu a notebook se posouval opačně než iPad, teď stojí |
+| 4 | přetáhnu iPad přes notebook | oba displeje červeně, „Použít“ neaktivní, „Displeje se překrývají“ || OK (2026-12-18) |
+| 5 | upravím rozmístění a dám „Použít“ | tlačítko ukáže „Krájím…“, pak pozadí odpovídá náhledu (obraz přes mezeru navazuje), `layout` v `state.json` je nový; „Použít“ je zase neaktivní || OK (2026-12-18): `layout` uložen, iPad 0–262,8 mm, notebook od 425,3 mm |
+| 6 | dám „Podle systému“ | rozmístění odvozené ze systému, „Použít“ aktivní, když se liší od uloženého || OK (2026-12-18) |
+| 7 | připojím sestavu bez obrázku (např. s Apple TV) | displeje šedé, nejdou táhnout, „Nejdřív vyberte obrázek“, „Použít“ neaktivní || odloženo na sestavu s Delly |
+| 8 | během neuložených úprav odpojím iPad a znovu připojím | okno ukáže novou sestavu, úpravy jsou zahozené; po připojení uložené rozmístění || OK (2026-12-18): odpojení a připojení Sidecar, bez znovunakrájení |
+| 9 | v Nastavení → Monitory přesunu iPad nad notebook | stůl ho po znovunakrájení ukazuje nad notebookem || OK (2026-12-18): jedno znovunakrájení |
+| 10 | zavřu a znovu otevřu okno uprostřed úprav | neuložené úpravy zůstanou (sestava se nezměnila) || OK (2026-12-18) |
