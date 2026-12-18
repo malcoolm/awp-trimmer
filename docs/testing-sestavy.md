@@ -205,15 +205,18 @@ na sestavě s Delly (doma není sestava bez obrázku).
 Příprava: aplikace z `cargo xtask dist` z `main` po story #29, nakrájená sestava (doma
 notebook + iPad přes Sidecar, po Novém roce 2× 24" + notebook). Log aplikace: spustit
 `AWP Trimmer.app/Contents/MacOS/awp-trimmer` z Terminálu. Tabulka je pod „Podrobnosti“.
+Ověřeno 2026-12-18 na domácí sestavě autora (notebook + iPad přes Sidecar), macOS 27.3,
+aplikace z `cargo xtask dist` z `main`. Body 3, 5 a 8 (stejný monitor v jiné sestavě, nový
+monitor, otočení) se ověří po Novém roce na sestavě s Delly.
 
 | # | Když … | pak … | Výsledek |
 |---|---|---|---|
-| 1 | otevřu „Podrobnosti“ | u každého displeje x, y (mm) a rámečky (nezadaný má kurzívou „7,5“, nevypadá jako neaktivní; po najetí „Nezadáno: počítá se 7,5 mm“); největší displej má x 0, y 0 a jeho x, y nejdou měnit; popisek pod stolem u vybraného displeje ukazuje stejná čísla | |
-| 2 | zadám u druhého displeje x (třeba o 50 mm víc) a Enter | displej se na stole posune, čísla ostatních se nezmění, „Použít“ je aktivní a uloží; pozadí odpovídá | |
-| 3 | zadám rámečky monitoru, zavřu a otevřu okno | rámečky jsou tam; platí i v jiné sestavě se stejným monitorem (Dell bez notebooku) | |
-| 4 | zadám rámeček (Enter) | stůl hned ukáže rozmístění podle systému s novou mezerou = součet přilehlých rámečků (z popisku polohy), „Použít“ je aktivní, nakrájí a obraz přes rámečky navazuje; bez „Použít“ zůstane uložené rozmístění | |
-| 5 | připojím monitor, který aplikace ještě nezná, ale má zadané rámečky (nebo sestavu bez rozmístění) | výchozí rozmístění počítá s rámečky | |
-| 6 | do rámečku zadám `-1`, `1001`, `abc`; do polohy `abc` a `20000` | pod tabulkou „Rámeček musí být číslo od 0 do 1000 mm“, „Poloha musí být číslo v mm“, „Poloha musí být nejvýš 10 000 mm od vztažného displeje“; políčko se vrátí, nic se neuloží | |
-| 7 | smažu hodnotu rámečku | políčko je prázdné s „7,5“, stůl hned počítá s 7,5 mm | |
-| 8 | Dell otočím na výšku a podívám se na rámečky zadané na šířku | strany odpovídají (dolní rámeček panelu je teď vlevo nebo vpravo podle směru otočení); ověří směr otočení v macOS | |
-| 9 | do polohy zadám číslo s desetinnou čárkou i tečkou | obojí platí | |
+| 1 | otevřu „Podrobnosti“ | u každého displeje x, y (mm) a rámečky (nezadaný má kurzívou „7,5“, nevypadá jako neaktivní; po najetí „Nezadáno: počítá se 7,5 mm“); největší displej má x 0, y 0 a jeho x, y nejdou měnit; popisek pod stolem u vybraného displeje ukazuje stejná čísla || OK (2026-12-18) |
+| 2 | zadám u druhého displeje x (třeba o 50 mm víc) a Enter | displej se na stole posune, čísla ostatních se nezmění, „Použít“ je aktivní a uloží; pozadí odpovídá || OK (2026-12-18): iPad 328,5 mm vlevo od notebooku, pozadí nastaveno |
+| 3 | zadám rámečky monitoru, zavřu a otevřu okno | rámečky jsou tam; platí i v jiné sestavě se stejným monitorem (Dell bez notebooku) || odloženo na sestavu s Delly |
+| 4 | zadám rámeček (Enter) | stůl hned ukáže rozmístění podle systému s novou mezerou = součet přilehlých rámečků (z popisku polohy), „Použít“ je aktivní, nakrájí a obraz přes rámečky navazuje; bez „Použít“ zůstane uložené rozmístění || OK (2026-12-18) po úpravě: rámeček dřív měnil stůl až po „Podle systému“, teď hned (rozhodnutí uživatele, varianta b) |
+| 5 | připojím monitor, který aplikace ještě nezná, ale má zadané rámečky (nebo sestavu bez rozmístění) | výchozí rozmístění počítá s rámečky || odloženo na sestavu s Delly |
+| 6 | do rámečku zadám `-1`, `1001`, `abc`; do polohy `abc` a `20000` | pod tabulkou „Rámeček musí být číslo od 0 do 1000 mm“, „Poloha musí být číslo v mm“, „Poloha musí být nejvýš 10 000 mm od vztažného displeje“; políčko se vrátí, nic se neuloží || OK (2026-12-18) |
+| 7 | smažu hodnotu rámečku | políčko je prázdné s „7,5“, stůl hned počítá s 7,5 mm || OK (2026-12-18) |
+| 8 | Dell otočím na výšku a podívám se na rámečky zadané na šířku | strany odpovídají (dolní rámeček panelu je teď vlevo nebo vpravo podle směru otočení); ověří směr otočení v macOS || odloženo na sestavu s Delly |
+| 9 | do polohy zadám číslo s desetinnou čárkou i tečkou | obojí platí || OK (2026-12-18) |
