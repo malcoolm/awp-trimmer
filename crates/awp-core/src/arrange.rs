@@ -108,7 +108,7 @@ const DESK_MARGIN: f64 = 0.06;
 /// Výřez stolu v mm, který ukazuje všechny `rects` (displeje a obrázek) s okrajem;
 /// `None`, když není co ukázat.
 pub fn desk_view(rects: impl IntoIterator<Item = RectMm>) -> Option<RectMm> {
-    let bounds = bounds(rects)?;
+    let bounds = outline(rects)?;
     let margin = DESK_MARGIN * bounds.width.max(bounds.height);
     Some(RectMm {
         x: bounds.x - margin,
@@ -125,7 +125,7 @@ pub fn desk_view_after_move(
     rects: impl IntoIterator<Item = RectMm>,
 ) -> Option<RectMm> {
     let rects: Vec<RectMm> = rects.into_iter().collect();
-    let bounds = bounds(rects.iter().copied())?;
+    let bounds = outline(rects.iter().copied())?;
     let fits = bounds.x >= current.x
         && bounds.y >= current.y
         && bounds.x + bounds.width <= current.x + current.width
@@ -138,7 +138,7 @@ pub fn desk_view_after_move(
 }
 
 /// Nejmenší obdélník, který obsahuje všechny `rects`.
-fn bounds(rects: impl IntoIterator<Item = RectMm>) -> Option<RectMm> {
+pub fn outline(rects: impl IntoIterator<Item = RectMm>) -> Option<RectMm> {
     rects
         .into_iter()
         .map(|r| (r.x, r.y, r.x + r.width, r.y + r.height))

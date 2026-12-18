@@ -14,4 +14,5 @@ pub mod setup;
 pub mod size;
 pub mod slice;
 pub mod store;
+pub mod tuning;
 pub mod view;
