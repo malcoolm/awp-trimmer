@@ -128,6 +128,13 @@ input.cislo {
   font-variant-numeric: tabular-nums;
 }
 
+/* Nápověda nezadaného rámečku nemá vypadat jako neaktivní políčko. */
+input.cislo::placeholder {
+  color: inherit;
+  opacity: 0.6;
+  font-style: italic;
+}
+
 @media (prefers-color-scheme: dark) {
   .chyba {
     color: #ff6b5b;

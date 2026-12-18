@@ -416,6 +416,9 @@ pub fn Stul(
                     let _ = chyba_cisel.try_set(None);
                     // Odvozené rozmístění se s rámečky změní; úprava z něj pak neplatí.
                     uprava.update(|u| *u = Some(LayoutEdit::continue_from(u.take(), &novy)));
+                    // Rozhodnutí uživatele (2026-12-18, varianta b): stůl hned ukáže
+                    // rozmístění podle systému s novými rámečky jako neuloženou úpravu.
+                    upravit(&mut |e| e.layout = novy.system.clone());
                     prepocitat();
                 }
                 Err(text) => {
@@ -449,6 +452,7 @@ pub fn Stul(
                         type="text"
                         inputmode="decimal"
                         placeholder="7,5"
+                        title="Nezadáno: počítá se 7,5 mm"
                         prop:value=move || ramecek(ramecky(i).side(side))
                         disabled=zaneprazdneno
                         on:change=move |ev| zadat_ramecek(i, side, ev)
