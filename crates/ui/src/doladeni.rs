@@ -245,13 +245,11 @@ pub fn Doladeni(index: usize) -> impl IntoView {
     let panel = move || {
         let stav = aktualni.get()?;
         let jmeno = stav.names.get(index).cloned().unwrap_or_default();
-        let vyber = match stav.selected {
-            None => Some(String::from("Klikněte na displej, který chcete posunout")),
-            Some(i) if i == index => {
-                let (dx, dy) = stav.offsets.get(index).copied().unwrap_or_default();
-                Some(offset_text(dx, dy))
-            }
-            Some(_) => None,
+        let vyber = if stav.selected == Some(index) {
+            let (dx, dy) = stav.offsets.get(index).copied().unwrap_or_default();
+            offset_text(dx, dy)
+        } else {
+            String::from("Klikněte na displej, který chcete posunout")
         };
         let prekryv = stav
             .overlapping
@@ -261,7 +259,7 @@ pub fn Doladeni(index: usize) -> impl IntoView {
         Some(view! {
             <div class="doladeni-panel">
                 <strong>{jmeno}</strong>
-                {vyber.map(|text| view! { <p>{text}</p> })}
+                <p>{vyber}</p>
                 <p>"Šipky posunou obrazec (Shift po 10 mm) · Enter uloží · Esc zruší"</p>
                 {prekryv}
                 {chyba}

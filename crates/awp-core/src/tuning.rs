@@ -57,6 +57,7 @@ impl Tuning {
         if index < self.layout.displays.len() {
             self.selected = Some(index);
         }
+        self.error = None;
     }
 
     /// Posune obrazec na vybraném displeji o (`dx`, `dy`), tedy displej o (−`dx`, −`dy`).
@@ -337,6 +338,14 @@ mod tests {
         let mut t = tuning();
         t.select(5);
         assert_eq!(t.selected, None);
+    }
+
+    #[test]
+    fn select_clears_error() {
+        let mut t = tuning();
+        t.error = Some("chyba".into());
+        t.select(0);
+        assert_eq!(t.error, None);
     }
 
     #[test]

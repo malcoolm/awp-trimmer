@@ -235,4 +235,4 @@ notebook + iPad přes Sidecar, po Novém roce 2× 24" + notebook). Log aplikace:
 | 4 | doladím, až čáry navazují, Enter | okna zmizí, krájí se, pozadí přes rámečky navazuje, stůl v okně ukazuje nové uložené rozmístění || |
 | 5 | posunu do překryvu a Enter | červený nádech, „Rozmístění nejde uložit: Displeje se překrývají“, nic se neuloží || |
 | 6 | během doladění zavřu notebook (nebo změním rozlišení) | okna zmizí, nic se neuloží || |
-| 7 | podívám se na horní lištu systému | zda zakrývá horní pruh obrazce (jen poznamenat) || |
+| 7 | podívám se na horní lištu systému | zda zakrývá horní pruh obrazce (jen poznamenat) a v logu aplikace není řádek ‚doladění: okno … leží … místo …‘ (okno nepokrývá přesně displej) || |

@@ -131,9 +131,10 @@ fn main_window_center(app: &AppHandle) -> Option<(f64, f64)> {
 
 /// Otevře okno doladění přes displej `index` s polohou a velikostí `frame` (body).
 fn open_window(app: &AppHandle, index: usize, frame: &PointRect) -> Result<(), String> {
-    WebviewWindowBuilder::new(
+    let label = format!("{WINDOW_PREFIX}{index}");
+    let window = WebviewWindowBuilder::new(
         app,
-        format!("{WINDOW_PREFIX}{index}"),
+        label.clone(),
         WebviewUrl::App(format!("index.html?doladeni={index}").into()),
     )
     .decorations(false)
@@ -143,8 +144,43 @@ fn open_window(app: &AppHandle, index: usize, frame: &PointRect) -> Result<(), S
     .position(frame.x, frame.y)
     .inner_size(frame.width, frame.height)
     .build()
-    .map(|_| ())
-    .map_err(|e| format!("okno doladění nejde otevřít: {e}"))
+    .map_err(|e| format!("okno doladění nejde otevřít: {e}"))?;
+    check_geometry(&window, &label, frame);
+    Ok(())
+}
+
+/// Zda se okno o poloze `x`, `y` a velikosti `w`×`h` (body) shoduje s `frame` na 1 bod.
+pub fn geometry_matches(x: f64, y: f64, w: f64, h: f64, frame: &PointRect) -> bool {
+    [
+        (x, frame.x),
+        (y, frame.y),
+        (w, frame.width),
+        (h, frame.height),
+    ]
+    .iter()
+    .all(|(a, b)| (a - b).abs() <= 1.0)
+}
+
+/// Zapíše do logu, když okno doladění nepokrývá přesně svůj displej.
+fn check_geometry(window: &tauri::WebviewWindow, label: &str, frame: &PointRect) {
+    let (Ok(position), Ok(size), Ok(scale)) = (
+        window.outer_position(),
+        window.outer_size(),
+        window.scale_factor(),
+    ) else {
+        return;
+    };
+    let (x, y) = (f64::from(position.x) / scale, f64::from(position.y) / scale);
+    let (w, h) = (
+        f64::from(size.width) / scale,
+        f64::from(size.height) / scale,
+    );
+    if !geometry_matches(x, y, w, h, frame) {
+        eprintln!(
+            "doladění: okno {label} leží na {x},{y} {w}×{h} místo {},{} {}×{}",
+            frame.x, frame.y, frame.width, frame.height
+        );
+    }
 }
 
 /// Příkaz pro hlavní okno: zahájí doladění rozmístění `layout` právě připojené sestavy
@@ -236,8 +272,10 @@ fn report_error(app: &AppHandle, text: &str) {
 pub fn doladeni_potvrdit(app: AppHandle) -> Result<(), String> {
     let confirmed = {
         let state = app.state::<TuningState>();
-        let session = state.lock();
-        let session = session.as_ref().ok_or(NOT_RUNNING)?;
+        let mut session = state.lock();
+        let session = session.as_mut().ok_or(NOT_RUNNING)?;
+        // Chyba z předchozího pokusu se smaže, než se uloží nový výsledek.
+        session.tuning.error = None;
         session
             .tuning
             .confirmable()
@@ -386,6 +424,13 @@ mod tests {
         let mut other = layout(&current);
         other.displays.reverse();
         assert!(!layout_matches(&other, &current));
+    }
+
+    #[test]
+    fn geometry_matches_within_one_point() {
+        let frame = rect(1920.0, 1920.0);
+        assert!(geometry_matches(1920.5, 0.0, 1920.0, 1080.9, &frame));
+        assert!(!geometry_matches(1900.0, 0.0, 1920.0, 1080.0, &frame));
     }
 
     #[test]
