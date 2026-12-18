@@ -403,13 +403,19 @@ fn place_detached(gaps: &Gaps<'_>, rects: &[Option<RectMm>], i: usize, size: (f6
             r
         }
         _ => {
-            let right = placed
+            // Vpravo od nejpravějšího umístěného, mezera z rámečků těch dvou.
+            let (rightmost, right) = placed
                 .iter()
-                .map(|(_, r, _)| r.x + r.width)
-                .fold(f64::MIN, f64::max);
+                .map(|(j, r, _)| (*j, r.x + r.width))
+                .fold((i, f64::MIN), |a, b| if b.1 > a.1 { b } else { a });
+            let gap = if rightmost == i {
+                gaps.default
+            } else {
+                gaps.between(rightmost, i, Side::Right)
+            };
             let top = placed.iter().map(|(_, r, _)| r.y).fold(f64::MAX, f64::min);
             RectMm {
-                x: right + gaps.default,
+                x: right + gap,
                 y: top,
                 width: w,
                 height: h,
@@ -595,6 +601,26 @@ mod tests {
         let displays = [
             dell(2, DELL_L, 0.0, 0.0),
             notebook((2000.0, 0.0, 1512.0, 982.0)),
+        ];
+        let d = SideBezels {
+            right: Some(3.0),
+            ..SideBezels::default()
+        };
+        let nb = SideBezels {
+            left: Some(2.0),
+            ..SideBezels::default()
+        };
+        let (s, l) = with_bezels(&displays, &[(DELL_L, d), (BUILTIN, nb)]);
+        let (dl, n) = (rect_of(&l, &s, 2), rect_of(&l, &s, 1));
+        assert!(close(n.x - (dl.x + dl.width), 5.0), "{l:?}");
+    }
+
+    #[test]
+    fn detached_fallback_uses_bezels() {
+        // Rámec notebooku není konečný: umístí se vpravo od všech umístěných.
+        let displays = [
+            dell(2, DELL_L, 0.0, 0.0),
+            notebook((f64::NAN, 0.0, 1512.0, 982.0)),
         ];
         let d = SideBezels {
             right: Some(3.0),

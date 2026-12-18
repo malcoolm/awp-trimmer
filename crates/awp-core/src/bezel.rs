@@ -66,6 +66,17 @@ impl SideBezels {
         }
     }
 
+    /// Rámečky s hodnotou `mm` na straně `side`.
+    pub fn with_side(mut self, side: Side, mm: Option<f64>) -> SideBezels {
+        match side {
+            Side::Left => self.left = mm,
+            Side::Right => self.right = mm,
+            Side::Top => self.top = mm,
+            Side::Bottom => self.bottom = mm,
+        }
+        self
+    }
+
     /// Žádná strana není zadaná.
     pub fn is_empty(&self) -> bool {
         *self == SideBezels::default()
@@ -88,21 +99,34 @@ pub fn member_bezels(monitors: &[StoredMonitor], setup: &Setup) -> MemberBezels 
     setup
         .displays
         .iter()
-        .map(|d| {
-            let bezels = d
-                .member
-                .identities
-                .iter()
-                .find_map(|m| {
-                    monitors
-                        .iter()
-                        .find(|s| s.identity == m.identity)
-                        .map(|s| s.bezels.standing(m.rotation))
-                })
-                .unwrap_or_default();
-            (d.member.clone(), bezels)
-        })
+        .map(|d| (d.member.clone(), standing_of(monitors, &d.member)))
         .collect()
+}
+
+/// Rámečky člena v zobrazené orientaci (první identita skupiny, která má záznam).
+fn standing_of(monitors: &[StoredMonitor], member: &SetupMember) -> SideBezels {
+    member
+        .identities
+        .iter()
+        .find_map(|m| {
+            monitors
+                .iter()
+                .find(|s| s.identity == m.identity)
+                .map(|s| s.bezels.standing(m.rotation))
+        })
+        .unwrap_or_default()
+}
+
+/// Změní jednu stranu rámečků člena (zobrazená orientace) a ostatní zachová; zápis tak
+/// nepřepíše stranu, kterou okno mezitím uložilo jinou změnou.
+pub fn set_member_bezel(
+    monitors: &mut Vec<StoredMonitor>,
+    member: &SetupMember,
+    side: Side,
+    mm: Option<f64>,
+) {
+    let bezels = standing_of(monitors, member).with_side(side, mm);
+    set_member_bezels(monitors, member, bezels);
 }
 
 /// Zapíše rámečky zadané v zobrazené orientaci všem identitám člena (zrcadlená skupina);
@@ -127,6 +151,7 @@ pub fn set_member_bezels(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::adjacency::Side;
     use crate::display::Rotation;
     use crate::fixtures::*;
     use crate::setup::Setup;
@@ -232,6 +257,35 @@ mod tests {
         set_member_bezels(&mut monitors, member, only_left);
         assert_eq!(monitors.len(), 1);
         assert_eq!(monitors[0].bezels, only_left);
+    }
+
+    #[test]
+    fn with_side_replaces_one_side() {
+        assert_eq!(
+            sample().with_side(Side::Top, None),
+            SideBezels {
+                top: None,
+                ..sample()
+            }
+        );
+    }
+
+    #[test]
+    fn setting_one_side_keeps_others() {
+        // Dvě rychlé změny po sobě: druhá nesmí smazat první.
+        let mut rotated = dell(2, DELL_L, 0.0, 0.0);
+        rotated.rotation = Rotation::R90;
+        let setup = Setup::from_displays(&[rotated]);
+        let member = &setup.displays[0].member;
+        let mut monitors = Vec::new();
+        set_member_bezel(&mut monitors, member, Side::Left, Some(5.0));
+        set_member_bezel(&mut monitors, member, Side::Right, Some(6.0));
+        let read = member_bezels(&monitors, &setup);
+        assert_eq!(read[member].left, Some(5.0));
+        assert_eq!(read[member].right, Some(6.0));
+        set_member_bezel(&mut monitors, member, Side::Left, None);
+        set_member_bezel(&mut monitors, member, Side::Right, None);
+        assert!(monitors.is_empty());
     }
 
     #[test]
