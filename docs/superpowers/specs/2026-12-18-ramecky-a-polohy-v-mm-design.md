@@ -16,6 +16,10 @@ přesně. Dnes výchozí rozmístění počítá s pevnou mezerou 15 mm mezi vš
   na stole jako neuložená úprava; uloží se tlačítkem „Použít“ spolu s tažením a šipkami.
   Zamítnuto b) „Enter hned krájí“: každé číslo by krájelo a rušilo rozpracované úpravy.
 - **Polohy se měří od vztažného displeje** (největšího), který je na 0, 0 (varianta a).
+- **Po uložení rámečku stůl hned ukáže rozmístění podle systému s novými rámečky** jako
+  neuloženou úpravu; „Použít“ ho uloží (rozhodnutí 2026-12-18 při ověření na sestavě,
+  varianta b; dřív se rámečky projevily jen po „Podle systému“, což působilo, že nemají
+  efekt). Zamítnuto a) jen nápověda: uživatel čekal efekt hned.
 - Schválený návrh: rámečky v `state.json` u monitoru; mezera mezi sousedy z jejich
   přilehlých rámečků, nezadaný rámeček 7,5 mm (bez rámečků tedy dnešních 15 mm); rámečky
   platí pro novou sestavu i „Podle systému“, uložená rozmístění se nemění; čísla v tabulce
@@ -33,8 +37,7 @@ přesně. Dnes výchozí rozmístění počítá s pevnou mezerou 15 mm mezi vš
 
 ## Ne-cíle
 
-- Změna uložených rozmístění po zadání rámečků (uživatel je nastavil sám; obnoví je
-  „Podle systému“ + „Použít“).
+- Uložení rozmístění bez potvrzení: rámečky změní uložené rozmístění až po „Použít“.
 - Zadání úhlopříčky nebo velikosti displeje (velikost se dál bere ze systému).
 - Mezera mezi rámečky monitorů (vzduch mezi skříněmi) jako samostatné číslo; kdo ji má,
   zadá polohy přímo.
@@ -43,7 +46,7 @@ přesně. Dnes výchozí rozmístění počítá s pevnou mezerou 15 mm mezi vš
 ## Anti-cíle
 
 - Uživatel bez zadaných rámečků uvidí jiné výchozí rozmístění než dnes.
-- Zadání rámečku tiše přepíše rozmístění, které uživatel nastavil.
+- Zadání rámečku tiše uloží jiné rozmístění (bez „Použít“).
 - Zápis rámečků ztratí souběžný zápis sestavy (vše přes `Store::update`).
 
 ## Zvažované varianty
@@ -143,10 +146,9 @@ Notebook   … [ 425 ] [  0 ] │          [ 6 ] [ 6 ]  [ 8 ]  [15 ]
   příkaz aplikace ji zopakuje.
 - Příkaz po uložení vrátí nové rozmístění sestavy a okno ho použije bez nového načtení
   (seznam „Podrobnosti“ zůstane otevřený a fokus v tabulce), takže „Podle systému“ hned
-  počítá s novými rámečky (upřesněno po závěrečné kontrole). U sestavy s uloženým rozmístěním se stůl nezmění a neuložená úprava zůstane.
-  U sestavy bez uloženého (platného) rozmístění se stůl hned přepne na rozmístění odvozené
-  s novými rámečky a neuložená úprava se zahodí podle dnešního pravidla
-  `LayoutEdit::continue_from` (*volba návrhu*: odvozené rozmístění má rámečky ukazovat).
+  počítá s novými rámečky (upřesněno po závěrečné kontrole). Stůl pak ukáže rozmístění podle systému s novými rámečky
+  jako neuloženou úpravu (jako po „Podle systému“); dosavadní neuložená úprava se tím
+  nahradí. Uložené rozmístění se změní až po „Použít“.
 
 ### Kapitoly hlavní spec
 

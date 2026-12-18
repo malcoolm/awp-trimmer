@@ -208,12 +208,12 @@ notebook + iPad přes Sidecar, po Novém roce 2× 24" + notebook). Log aplikace:
 
 | # | Když … | pak … | Výsledek |
 |---|---|---|---|
-| 1 | otevřu „Podrobnosti“ | u každého displeje x, y (mm) a rámečky; největší displej má x 0, y 0 a jeho x, y nejdou měnit; popisek pod stolem u vybraného displeje ukazuje stejná čísla | |
+| 1 | otevřu „Podrobnosti“ | u každého displeje x, y (mm) a rámečky (nezadaný má kurzívou „7,5“, nevypadá jako neaktivní; po najetí „Nezadáno: počítá se 7,5 mm“); největší displej má x 0, y 0 a jeho x, y nejdou měnit; popisek pod stolem u vybraného displeje ukazuje stejná čísla | |
 | 2 | zadám u druhého displeje x (třeba o 50 mm víc) a Enter | displej se na stole posune, čísla ostatních se nezmění, „Použít“ je aktivní a uloží; pozadí odpovídá | |
 | 3 | zadám rámečky monitoru, zavřu a otevřu okno | rámečky jsou tam; platí i v jiné sestavě se stejným monitorem (Dell bez notebooku) | |
-| 4 | po zadání rámečků dám „Podle systému“ | mezera mezi displeji = součet přilehlých rámečků (z popisku polohy), „Použít“ nakrájí a obraz přes rámečky navazuje | |
+| 4 | zadám rámeček (Enter) | stůl hned ukáže rozmístění podle systému s novou mezerou = součet přilehlých rámečků (z popisku polohy), „Použít“ je aktivní, nakrájí a obraz přes rámečky navazuje; bez „Použít“ zůstane uložené rozmístění | |
 | 5 | připojím monitor, který aplikace ještě nezná, ale má zadané rámečky (nebo sestavu bez rozmístění) | výchozí rozmístění počítá s rámečky | |
 | 6 | do rámečku zadám `-1`, `1001`, `abc`; do polohy `abc` a `20000` | pod tabulkou „Rámeček musí být číslo od 0 do 1000 mm“, „Poloha musí být číslo v mm“, „Poloha musí být nejvýš 10 000 mm od vztažného displeje“; políčko se vrátí, nic se neuloží | |
-| 7 | smažu hodnotu rámečku | políčko je prázdné s „7,5“, „Podle systému“ počítá s 7,5 mm | |
+| 7 | smažu hodnotu rámečku | políčko je prázdné s „7,5“, stůl hned počítá s 7,5 mm | |
 | 8 | Dell otočím na výšku a podívám se na rámečky zadané na šířku | strany odpovídají (dolní rámeček panelu je teď vlevo nebo vpravo podle směru otočení); ověří směr otočení v macOS | |
 | 9 | do polohy zadám číslo s desetinnou čárkou i tečkou | obojí platí | |
