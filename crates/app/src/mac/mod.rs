@@ -33,6 +33,7 @@ pub fn run() {
             arrange::nahled_obrazku,
             arrange::pouzit_rozmisteni,
             arrange::rozmisteni_sestavy,
+            arrange::ulozit_ramecky,
             current::aktualni_sestava,
             cut::vybrat_obrazek,
             cut::stav_krajeni
