@@ -62,6 +62,17 @@ pub fn focus_index(frames: &[PointRect], point: (f64, f64)) -> usize {
         .unwrap_or(0)
 }
 
+/// Zda má rozmístění displeje sestavy ve stejném počtu a pořadí; jinak by index okna
+/// neodpovídal displeji v rozmístění.
+pub fn layout_matches(layout: &PhysicalLayout, setup: &Setup) -> bool {
+    layout.displays.len() == setup.displays.len()
+        && layout
+            .displays
+            .iter()
+            .zip(&setup.displays)
+            .all(|(l, d)| l.member == d.member)
+}
+
 /// Pošle oknům doladění oznámení o změně stavu.
 fn notify(app: &AppHandle) {
     if let Err(e) = app.emit(CHANGED_EVENT, ()) {
@@ -73,6 +84,8 @@ fn notify(app: &AppHandle) {
 /// doladění znovu) a zavře všechna okna doladění.
 fn close(app: &AppHandle) {
     app.state::<TuningState>().lock().take();
+    // `destroy` je asynchronní, okna mohou chvíli dožívat. Nové doladění se ale mezitím
+    // spustit nedá: okna doladění zakrývají hlavní okno, odkud se doladění spouští.
     for (label, window) in app.webview_windows() {
         if label.starts_with(WINDOW_PREFIX)
             && let Err(e) = window.destroy()
@@ -99,6 +112,7 @@ pub fn cancel_if_stale(app: &AppHandle, current: Option<&Setup>) {
         (Some(session), Some(setup)) => is_stale(&session.tuning.key, &session.frames, setup),
     };
     if stale {
+        eprintln!("doladění zrušeno: sestava se změnila");
         close(app);
     }
 }
@@ -139,15 +153,7 @@ fn open_window(app: &AppHandle, index: usize, frame: &PointRect) -> Result<(), S
 pub fn zahajit_doladeni(app: AppHandle, key: String, layout: PhysicalLayout) -> Result<(), String> {
     let setup = current_displays()?;
     apply_check(&setup, &key)?;
-    // Rozmístění z okna musí mít displeje v pořadí sestavy, jinak by index okna neodpovídal
-    // displeji v rozmístění.
-    if layout.displays.len() != setup.displays.len()
-        || layout
-            .displays
-            .iter()
-            .zip(&setup.displays)
-            .any(|(l, d)| l.member != d.member)
-    {
+    if !layout_matches(&layout, &setup) {
         return Err(SETUP_CHANGED.to_string());
     }
     if app.state::<CutState>().get() == CutStatus::Busy {
@@ -224,7 +230,7 @@ fn report_error(app: &AppHandle, text: &str) {
 }
 
 /// Příkaz pro okna doladění: uloží doladěné rozmístění, nakrájí podle něj obrázek a zavře
-/// okna. Chyby rozmístění a krájení ukáže v oknech (doladění běží dál); když se sestava
+/// okna. Chyby rozmístění, čtení displejů a krájení ukáže v oknech (doladění běží dál); když se sestava
 /// mezitím změnila, doladění zruší.
 #[tauri::command]
 pub fn doladeni_potvrdit(app: AppHandle) -> Result<(), String> {
@@ -244,7 +250,13 @@ pub fn doladeni_potvrdit(app: AppHandle) -> Result<(), String> {
             return Ok(());
         }
     };
-    let setup = current_displays()?;
+    let setup = match current_displays() {
+        Ok(setup) => setup,
+        Err(e) => {
+            report_error(&app, &e);
+            return Ok(());
+        }
+    };
     if is_stale(&key, &frames, &setup) {
         close(&app);
         return Err(SETUP_CHANGED.to_string());
@@ -265,6 +277,7 @@ pub fn doladeni_zrusit(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use awp_core::display::{Display, DisplayIdentity, PixelSize, PointRect, Rotation};
+    use awp_core::layout::{LayoutDisplay, RectMm};
     use awp_core::setup::Setup;
     use awp_core::store::setup_key;
 
@@ -333,6 +346,46 @@ mod tests {
         let current = setup([1, 2], 1920.0);
         let key = setup_key(&current.id());
         assert!(!is_stale(&key, &frames(&current), &current));
+    }
+
+    fn layout(setup: &Setup) -> PhysicalLayout {
+        PhysicalLayout {
+            displays: setup
+                .displays
+                .iter()
+                .map(|d| LayoutDisplay {
+                    member: d.member.clone(),
+                    rect: RectMm {
+                        x: 0.0,
+                        y: 0.0,
+                        width: 500.0,
+                        height: 300.0,
+                    },
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn layout_matches_same_members() {
+        let current = setup([1, 2], 1920.0);
+        assert!(layout_matches(&layout(&current), &current));
+    }
+
+    #[test]
+    fn layout_matches_rejects_other_count() {
+        let current = setup([1, 2], 1920.0);
+        let mut other = layout(&current);
+        other.displays.pop();
+        assert!(!layout_matches(&other, &current));
+    }
+
+    #[test]
+    fn layout_matches_rejects_other_order() {
+        let current = setup([1, 2], 1920.0);
+        let mut other = layout(&current);
+        other.displays.reverse();
+        assert!(!layout_matches(&other, &current));
     }
 
     #[test]
