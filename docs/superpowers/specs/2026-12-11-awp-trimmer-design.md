@@ -139,13 +139,16 @@ ji aplikace odvodí z rozlišení a typické hustoty a uživatel ji může oprav
 - **Fyzické rozložení („virtuální stůl“ v mm)**: systémové uspořádání je v bodech a u
   displejů s různou hustotou neodpovídá fyzické realitě. Aplikace proto z něj odvodí
   výchozí fyzické rozložení: zachová, kdo s kým sousedí a jak jsou zarovnané, ale velikosti
-  bere v mm, mezi sousedy výchozí mezera 15 mm.
+  bere v mm. Mezera mezi sousedy je součet jejich přilehlých rámečků zadaných u monitoru;
+  nezadaný rámeček je 7,5 mm, bez zadaných rámečků je tedy mezera 15 mm (#29,
+  `2026-12-18-ramecky-a-polohy-v-mm-design.md`).
 - **Rozmístění sestavy** = polohy svítících ploch displejů v mm; ukládá se u sestavy
   s uloženým sousedstvím, ze kterého vzniklo, a krájí se podle něj. **Rozhodnutí uživatele
   (2026-12-17):** zadává se třemi způsoby – tažením displejů v okně (standardní postup, #28),
   doladěním od oka podle zkušebního obrazce na monitorech (#30) a přesnými čísly v mm
   (expertní volba, #29). Rámečky se ukládají u monitoru (platí v každé sestavě, kde monitor
-  je) a slouží k výchozímu rozmístění nové sestavy a v režimu A; krájení je nepotřebuje.
+  je, v orientaci panelu; podle otočení se převádějí) a slouží k výchozímu rozmístění nové
+  sestavy i „Podle systému“; uložené rozmístění nemění a krájení je nepotřebuje.
 - Když se změní sousedství (i když aplikace neběžela), rozmístění se odvodí znovu a obrázek
   se sám znovu nakrájí z kopie v knihovně; po změně rozlišení nebo měřítka platí rozmístění
   dál a obrázek se sám znovu nakrájí v novém rozlišení. Detail:
@@ -209,7 +212,8 @@ ji aplikace odvodí z rozlišení a typické hustoty a uživatel ji může oprav
 - `~/Library/Application Support/awp-trimmer/`:
   - `library/` – kopie originálů (pojmenované obsahovým hashem, duplicity se nepřidají)
     a náhledy,
-  - `state.json` – knihovna (metadata), sestavy s rozmístěním, výřezy, nastavení; zápis
+  - `state.json` – knihovna (metadata), sestavy s rozmístěním, rámečky monitorů
+    (`monitors`, #29), výřezy, nastavení; zápis
     atomicky (dočasný soubor + přejmenování) a jen přes jednoho zapisovatele
     (`Store::update`: načti–uprav–ulož pod zámkem), aby se souběžné zápisy neztratily,
   - `rendered/` – výsledné řezy.
@@ -248,6 +252,9 @@ z knihovny, Spouštět po přihlášení (zaškrtávací), Ukončit.
   Okno z #28 (mockup A, `2026-12-17-rozestaveni-v-okne-design.md`): stůl s displeji nad
   ovládáním, pod stolem poloha vybraného displeje, „Podle systému“ a „Použít“, tabulka
   displejů pod „Podrobnosti“; knihovna a posun/zoom obrázku přijdou s #19.
+  Přesná čísla (#29): tabulka pod „Podrobnosti“ má u displeje polohu x, y v mm vůči
+  vztažnému (největšímu) displeji, který je na 0, 0, a rámečky vlevo, vpravo, nahoře, dole.
+  Poloha se chová jako tažení (uloží ji „Použít“), rámečky se uloží hned u monitoru.
 - **Použít** vyrenderuje a nastaví pozadí.
 - **Vizuální styl** (barvy, typografie, světlý/tmavý režim, animace) schvaluje autor nad
   mockupy. Plán má před implementací editoru a knihovny kontrolní bod „schválení mockupů“;

@@ -199,3 +199,21 @@ na sestavě s Delly (doma není sestava bez obrázku).
 | 8 | během neuložených úprav odpojím iPad a znovu připojím | okno ukáže novou sestavu, úpravy jsou zahozené; po připojení uložené rozmístění || OK (2026-12-18): odpojení a připojení Sidecar, bez znovunakrájení |
 | 9 | v Nastavení → Monitory přesunu iPad nad notebook | stůl ho po znovunakrájení ukazuje nad notebookem || OK (2026-12-18): jedno znovunakrájení |
 | 10 | zavřu a znovu otevřu okno uprostřed úprav | neuložené úpravy zůstanou (sestava se nezměnila) || OK (2026-12-18) |
+
+## Rámečky a polohy v mm (story #29)
+
+Příprava: aplikace z `cargo xtask dist` z `main` po story #29, nakrájená sestava (doma
+notebook + iPad přes Sidecar, po Novém roce 2× 24" + notebook). Log aplikace: spustit
+`AWP Trimmer.app/Contents/MacOS/awp-trimmer` z Terminálu. Tabulka je pod „Podrobnosti“.
+
+| # | Když … | pak … | Výsledek |
+|---|---|---|---|
+| 1 | otevřu „Podrobnosti“ | u každého displeje x, y (mm) a rámečky; největší displej má x 0, y 0 a jeho x, y nejdou měnit; popisek pod stolem u vybraného displeje ukazuje stejná čísla | |
+| 2 | zadám u druhého displeje x (třeba o 50 mm víc) a Enter | displej se na stole posune, čísla ostatních se nezmění, „Použít“ je aktivní a uloží; pozadí odpovídá | |
+| 3 | zadám rámečky monitoru, zavřu a otevřu okno | rámečky jsou tam; platí i v jiné sestavě se stejným monitorem (Dell bez notebooku) | |
+| 4 | po zadání rámečků dám „Podle systému“ | mezera mezi displeji = součet přilehlých rámečků (z popisku polohy), „Použít“ nakrájí a obraz přes rámečky navazuje | |
+| 5 | připojím monitor, který aplikace ještě nezná, ale má zadané rámečky (nebo sestavu bez rozmístění) | výchozí rozmístění počítá s rámečky | |
+| 6 | do rámečku zadám `-1`, `1001`, `abc`; do polohy `abc` a `20000` | pod tabulkou „Rámeček musí být číslo od 0 do 1000 mm“, „Poloha musí být číslo v mm“, „Poloha musí být nejvýš 10 000 mm od vztažného displeje“; políčko se vrátí, nic se neuloží | |
+| 7 | smažu hodnotu rámečku | políčko je prázdné s „7,5“, „Podle systému“ počítá s 7,5 mm | |
+| 8 | Dell otočím na výšku a podívám se na rámečky zadané na šířku | strany odpovídají (dolní rámeček panelu je teď vlevo nebo vpravo podle směru otočení); ověří směr otočení v macOS | |
+| 9 | do polohy zadám číslo s desetinnou čárkou i tečkou | obojí platí | |
