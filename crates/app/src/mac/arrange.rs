@@ -1,8 +1,9 @@
 //! Příkazy okna pro rozestavění displejů (story #28): rozmístění sestavy, náhled obrázku,
 //! použití upraveného rozmístění a uložení rámečků monitoru (#29).
 
+use awp_core::adjacency::Side;
 use awp_core::arrange::validate_bezels;
-use awp_core::bezel::{SideBezels, set_member_bezels};
+use awp_core::bezel::{SideBezels, set_member_bezel};
 use awp_core::layout::PhysicalLayout;
 use awp_core::library::preview;
 use awp_core::setup::Setup;
@@ -88,43 +89,49 @@ pub fn pouzit_rozmisteni(
     start_recut(&app, setup, layout)
 }
 
-/// Zapíše rámečky displeje `index` sestavy `setup` (zadané v zobrazené orientaci) do stavu.
+/// Zapíše rámeček displeje `index` sestavy `setup` na straně `side` (zobrazená orientace)
+/// do stavu; ostatní strany zůstanou.
 pub fn save_bezels(
     state: &mut State,
     setup: &Setup,
     index: usize,
-    bezels: SideBezels,
+    side: Side,
+    mm: Option<f64>,
 ) -> Result<(), String> {
-    validate_bezels(&bezels).map_err(|e| e.to_string())?;
+    validate_bezels(&SideBezels::default().with_side(side, mm)).map_err(|e| e.to_string())?;
     let member = &setup
         .displays
         .get(index)
         .ok_or_else(|| format!("sestava nemá displej {index}"))?
         .member;
-    set_member_bezels(&mut state.monitors, member, bezels);
+    set_member_bezel(&mut state.monitors, member, side, mm);
     Ok(())
 }
 
-/// Příkaz pro okno: uloží rámečky displeje `index` právě připojené sestavy s klíčem `key`.
-/// Nekrájí; okno si rozmístění potom načte znovu.
+/// Příkaz pro okno: uloží rámeček displeje `index` právě připojené sestavy s klíčem `key`
+/// na straně `side` a vrátí nové rozmístění sestavy (okno ho použije bez nového načtení).
+/// Nekrájí.
 #[tauri::command]
-pub fn ulozit_ramecky(
+pub fn ulozit_ramecek(
     app: AppHandle,
     key: String,
     index: usize,
-    bezels: SideBezels,
-) -> Result<(), String> {
+    side: Side,
+    mm: Option<f64>,
+) -> Result<LayoutView, String> {
     let setup = current_displays()?;
     apply_check(&setup, &key)?;
     let store = app.state::<AppStore>();
     let store = store.0.as_ref().ok_or(NO_STORE)?;
     store
-        .update(|s| save_bezels(s, &setup, index, bezels))
-        .map_err(|e| e.to_string())?
+        .update(|s| save_bezels(s, &setup, index, side, mm))
+        .map_err(|e| e.to_string())??;
+    layout_view(store, &setup).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
 mod tests {
+    use awp_core::adjacency::Side;
     use awp_core::bezel::SideBezels;
     use awp_core::display::{Display, DisplayIdentity, PixelSize, PointRect, Rotation};
     use awp_core::setup::SetupId;
@@ -168,29 +175,37 @@ mod tests {
         }
     }
 
-    fn left_bezel(mm: f64) -> SideBezels {
-        SideBezels {
-            left: Some(mm),
-            ..SideBezels::default()
-        }
-    }
-
     #[test]
     fn save_bezels_writes_monitor() {
         let mut state = State::default();
         assert_eq!(
-            save_bezels(&mut state, &setup(1), 0, left_bezel(8.0)),
+            save_bezels(&mut state, &setup(1), 0, Side::Left, Some(8.0)),
             Ok(())
         );
         assert_eq!(state.monitors.len(), 1);
         assert_eq!(state.monitors[0].identity.serial, 1);
-        assert_eq!(state.monitors[0].bezels, left_bezel(8.0));
+        assert_eq!(state.monitors[0].bezels.left, Some(8.0));
+    }
+
+    #[test]
+    fn save_bezels_keeps_other_sides() {
+        let mut state = State::default();
+        save_bezels(&mut state, &setup(1), 0, Side::Left, Some(8.0)).unwrap();
+        save_bezels(&mut state, &setup(1), 0, Side::Right, Some(9.0)).unwrap();
+        assert_eq!(
+            state.monitors[0].bezels,
+            SideBezels {
+                left: Some(8.0),
+                right: Some(9.0),
+                ..SideBezels::default()
+            }
+        );
     }
 
     #[test]
     fn save_bezels_rejects_bad_index() {
         let mut state = State::default();
-        assert!(save_bezels(&mut state, &setup(1), 1, left_bezel(8.0)).is_err());
+        assert!(save_bezels(&mut state, &setup(1), 1, Side::Left, Some(8.0)).is_err());
         assert!(state.monitors.is_empty());
     }
 
@@ -198,7 +213,7 @@ mod tests {
     fn save_bezels_rejects_invalid_value() {
         let mut state = State::default();
         assert_eq!(
-            save_bezels(&mut state, &setup(1), 0, left_bezel(-1.0)),
+            save_bezels(&mut state, &setup(1), 0, Side::Left, Some(-1.0)),
             Err("Rámeček musí být číslo od 0 do 1000 mm".to_string())
         );
         assert!(state.monitors.is_empty());

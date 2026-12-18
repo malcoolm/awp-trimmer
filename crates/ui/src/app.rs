@@ -61,13 +61,12 @@ fn Sestava(
     uprava: RwSignal<Option<LayoutEdit>>,
 ) -> impl IntoView {
     let klic = sestava.key.clone();
-    let obnovit = Callback::new(move |()| rozmisteni.refetch());
     let displeje = sestava.displays.clone();
     let stul = move || {
         rozmisteni.get().map(|vysledek| match vysledek {
             Ok(nacteno) => {
                 let displeje = displeje.clone();
-                view! { <Stul nacteno uprava krajeni selhani displeje obnovit /> }.into_any()
+                view! { <Stul nacteno uprava krajeni selhani displeje /> }.into_any()
             }
             Err(text) => {
                 view! { <p class="chyba">{format!("Rozmístění nejde načíst: {text}")}</p> }

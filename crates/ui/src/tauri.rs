@@ -1,7 +1,7 @@
 //! Most na Tauri (`app.withGlobalTauri: true`): `window.__TAURI__.core.invoke`
 //! a `window.__TAURI__.event.listen`.
 
-use awp_core::bezel::SideBezels;
+use awp_core::adjacency::Side;
 use awp_core::layout::PhysicalLayout;
 use awp_core::view::{CutStatus, LayoutView, SetupView};
 use serde::Serialize;
@@ -100,19 +100,33 @@ pub async fn pouzit_rozmisteni(key: &str, layout: &PhysicalLayout) -> Result<(),
 }
 
 #[derive(Serialize)]
-struct Ramecky<'a> {
+struct Ramecek<'a> {
     key: &'a str,
     index: usize,
-    bezels: &'a SideBezels,
+    side: Side,
+    mm: Option<f64>,
 }
 
-/// Příkaz `ulozit_ramecky`: uloží rámečky displeje `index` sestavy `key` (zobrazená
-/// orientace).
-pub async fn ulozit_ramecky(key: &str, index: usize, bezels: &SideBezels) -> Result<(), String> {
-    invoke_with("ulozit_ramecky", args(&Ramecky { key, index, bezels })?)
-        .await
-        .map(|_| ())
-        .map_err(|e| chyba(&e))
+/// Příkaz `ulozit_ramecek`: uloží rámeček displeje `index` sestavy `key` na straně `side`
+/// (zobrazená orientace) a vrátí nové rozmístění sestavy.
+pub async fn ulozit_ramecek(
+    key: &str,
+    index: usize,
+    side: Side,
+    mm: Option<f64>,
+) -> Result<LayoutView, String> {
+    let hodnota = invoke_with(
+        "ulozit_ramecek",
+        args(&Ramecek {
+            key,
+            index,
+            side,
+            mm,
+        })?,
+    )
+    .await
+    .map_err(|e| chyba(&e))?;
+    serde_wasm_bindgen::from_value(hodnota).map_err(|e| e.to_string())
 }
 
 /// Zavolá `f` při každé události `event` a jednou hned po úspěšné registraci posluchače

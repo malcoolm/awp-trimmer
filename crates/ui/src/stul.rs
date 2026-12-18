@@ -7,7 +7,6 @@ use awp_core::arrange::{
     SNAP_MM, desk_view, desk_view_after_move, normalized, overlaps, parse_bezel, parse_position,
     position_from_reference, reference_index, set_position_from_reference, snap,
 };
-use awp_core::bezel::SideBezels;
 use awp_core::crop::preview_rect;
 use awp_core::layout::{PhysicalLayout, RectMm};
 use awp_core::view::{CutStatus, DisplayView, LayoutEdit, LayoutView};
@@ -111,17 +110,6 @@ fn ramecek(mm: Option<f64>) -> String {
     mm.map(cislo).unwrap_or_default()
 }
 
-/// Rámečky s novou hodnotou na straně `side`.
-fn se_stranou(mut b: SideBezels, side: Side, mm: Option<f64>) -> SideBezels {
-    match side {
-        Side::Left => b.left = mm,
-        Side::Right => b.right = mm,
-        Side::Top => b.top = mm,
-        Side::Bottom => b.bottom = mm,
-    }
-    b
-}
-
 /// Vrátí do políčka, ze kterého přišla událost, text `text` (po neplatném zadání).
 fn vratit(ev: &Event, text: &str) {
     if let Some(policko) = ev
@@ -164,31 +152,31 @@ pub fn Stul(
     selhani: RwSignal<Option<String>>,
     /// Displeje sestavy ze systému v pořadí rozmístění (tabulka „Podrobnosti“).
     displeje: Vec<DisplayView>,
-    /// Znovu načte rozmístění (po uložení rámečků).
-    obnovit: Callback<()>,
 ) -> impl IntoView {
     let Nacteno { view, nahled } = nacteno;
     let pocet = view.layout.displays.len();
     let obrazek = view.image;
     let url = nahled.clone().ok().flatten();
     let chyba_nahledu = nahled.err();
-    let view = StoredValue::new(view);
+    // Signál: po uložení rámečku ho nahradí nové rozmístění z příkazu (bez nového načtení
+    // a sestavení stolu, aby zůstal otevřený seznam i fokus v tabulce).
+    let view = RwSignal::new(view);
     let url = StoredValue::new(url);
 
     // Úprava se použije jen pro tutéž sestavu se stejným počtem displejů: při změně sestavy
     // se sdílená úprava přepíše dřív, než se tato komponenta nahradí novou.
     let s_upravou = move |f: &mut dyn FnMut(Option<&LayoutEdit>)| {
-        uprava.with(|u| view.with_value(|v| f(LayoutEdit::for_view(u.as_ref(), v))));
+        uprava.with(|u| view.with(|v| f(LayoutEdit::for_view(u.as_ref(), v))));
     };
     let layout = move || {
         let mut layout = None;
         s_upravou(&mut |e| layout = e.map(|e| e.layout.clone()));
-        layout.unwrap_or_else(|| view.with_value(|v| v.layout.clone()))
+        layout.unwrap_or_else(|| view.with(|v| v.layout.clone()))
     };
     let upravit = move |f: &mut dyn FnMut(&mut LayoutEdit)| {
         uprava.update(|u| {
             let Some(e) = u.as_mut() else { return };
-            if view.with_value(|v| LayoutEdit::for_view(Some(e), v).is_some()) {
+            if view.with(|v| LayoutEdit::for_view(Some(e), v).is_some()) {
                 f(e);
             }
         });
@@ -212,7 +200,7 @@ pub fn Stul(
     let zaneprazdneno = move || matches!(krajeni.get(), Some(Ok(CutStatus::Busy)));
     let lze_upravit = move || obrazek.is_some() && !zaneprazdneno();
     let prekryv = move || overlaps(&layout());
-    let zmena = move || view.with_value(|v| !v.saved || normalized(&layout()) != v.layout);
+    let zmena = move || view.with(|v| !v.saved || normalized(&layout()) != v.layout);
     let lze_pouzit = move || lze_upravit() && prekryv().is_empty() && zmena() && !odesila.get();
 
     let tazeni = StoredValue::new(None::<Tazeni>);
@@ -258,7 +246,7 @@ pub fn Stul(
     };
 
     let displej = move |i: usize| {
-        let jmeno = view.with_value(|v| v.names.get(i).cloned().unwrap_or_default());
+        let jmeno = view.with(|v| v.names.get(i).cloned().unwrap_or_default());
         let styl = move || {
             let l = layout();
             let Some(r) = l.displays.get(i).map(|d| d.rect) else {
@@ -375,12 +363,8 @@ pub fn Stul(
     let poloha = move || {
         let i = vybrany()?;
         let (x, y) = position_from_reference(&layout(), i)?;
-        let jmeno = view.with_value(|v| v.names.get(i).cloned().unwrap_or_default());
-        Some(format!(
-            "{jmeno}: x {} mm · y {} mm",
-            x.round() + 0.0,
-            y.round() + 0.0
-        ))
+        let jmeno = view.with(|v| v.names.get(i).cloned().unwrap_or_default());
+        Some(format!("{jmeno}: x {} mm · y {} mm", cislo(x), cislo(y)))
     };
 
     // Chyba zadání v tabulce (neplatné číslo nebo neuložené rámečky).
@@ -410,7 +394,7 @@ pub fn Stul(
         });
         prepocitat();
     };
-    let ramecky = move |i: usize| view.with_value(|v| v.bezels.get(i).copied().unwrap_or_default());
+    let ramecky = move |i: usize| view.with(|v| v.bezels.get(i).copied().unwrap_or_default());
     let zadat_ramecek = move |i: usize, side: Side, ev: Event| {
         let puvodni = ramecek(ramecky(i).side(side));
         let hodnota = match parse_bezel(&event_target_value(&ev)) {
@@ -421,13 +405,18 @@ pub fn Stul(
                 return;
             }
         };
-        let nove = se_stranou(ramecky(i), side, hodnota);
-        let key = view.with_value(|v| v.key.clone());
+        let key = view.with(|v| v.key.clone());
         wasm_bindgen_futures::spawn_local(async move {
-            match tauri::ulozit_ramecky(&key, i, &nove).await {
-                Ok(()) => {
+            match tauri::ulozit_ramecek(&key, i, side, hodnota).await {
+                Ok(novy) => {
+                    // Komponenta mohla mezitím zaniknout (nová sestava); pak už nic.
+                    if novy.key != key || view.try_set(novy.clone()).is_some() {
+                        return;
+                    }
                     let _ = chyba_cisel.try_set(None);
-                    obnovit.run(());
+                    // Odvozené rozmístění se s rámečky změní; úprava z něj pak neplatí.
+                    uprava.update(|u| *u = Some(LayoutEdit::continue_from(u.take(), &novy)));
+                    prepocitat();
                 }
                 Err(text) => {
                     let _ = chyba_cisel.try_set(Some(format!("Rámeček nejde uložit: {text}")));
@@ -437,7 +426,7 @@ pub fn Stul(
         });
     };
     let radek = move |i: usize| {
-        let jmeno = view.with_value(|v| v.names.get(i).cloned().unwrap_or_default());
+        let jmeno = view.with(|v| v.names.get(i).cloned().unwrap_or_default());
         let policko_polohy = move |osa_x: bool| {
             view! {
                 <td>
@@ -460,7 +449,7 @@ pub fn Stul(
                         type="text"
                         inputmode="decimal"
                         placeholder="7,5"
-                        prop:value=ramecek(ramecky(i).side(side))
+                        prop:value=move || ramecek(ramecky(i).side(side))
                         disabled=zaneprazdneno
                         on:change=move |ev| zadat_ramecek(i, side, ev)
                     />
@@ -482,7 +471,7 @@ pub fn Stul(
     };
 
     let podle_systemu = move |_| {
-        let system = view.with_value(|v| v.system.clone());
+        let system = view.with(|v| v.system.clone());
         upravit(&mut |e| e.layout = system.clone());
         prepocitat();
     };
@@ -492,7 +481,7 @@ pub fn Stul(
         }
         odesila.set(true);
         selhani.set(None);
-        let key = view.with_value(|v| v.key.clone());
+        let key = view.with(|v| v.key.clone());
         let rozmisteni = normalized(&layout());
         wasm_bindgen_futures::spawn_local(async move {
             let vysledek = tauri::pouzit_rozmisteni(&key, &rozmisteni).await;
