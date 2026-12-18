@@ -158,8 +158,18 @@ pub enum Stroke {
     Circle { center: (f64, f64), radius: f64 },
 }
 
+/// Největší přijatelný rozměr obdélníku (mm); větší vstup se bere za neplatný, aby se
+/// cykly přes mřížku a kružnice nemohly neúměrně protáhnout.
+const MAX_EXTENT_MM: f64 = 100_000.0;
+
 fn is_valid(r: RectMm) -> bool {
-    [r.x, r.y, r.width, r.height].iter().all(|v| v.is_finite()) && r.width > 0.0 && r.height > 0.0
+    [r.x, r.y, r.width, r.height].iter().all(|v| v.is_finite())
+        && r.width > 0.0
+        && r.height > 0.0
+        && r.width <= MAX_EXTENT_MM
+        && r.height <= MAX_EXTENT_MM
+        && r.x.abs() <= MAX_EXTENT_MM
+        && r.y.abs() <= MAX_EXTENT_MM
 }
 
 /// Protíná úsečka obdélník (včetně hran a případu, kdy leží celá uvnitř)? Liang–Barsky.
@@ -427,6 +437,14 @@ mod tests {
     fn grid_lines_inside_area() {
         let strokes = pattern(rect(0.0, 0.0, 1000.0, 300.0), rect(60.0, 0.0, 100.0, 40.0));
         assert_eq!(grid_xs(&strokes), vec![100.0, 150.0]);
+        assert!(strokes.contains(&Stroke::Grid {
+            from: (100.0, 0.0),
+            to: (100.0, 40.0)
+        }));
+        assert!(strokes.contains(&Stroke::Grid {
+            from: (60.0, 0.0),
+            to: (160.0, 0.0)
+        }));
         let ys: Vec<f64> = strokes
             .iter()
             .filter_map(|s| match s {
@@ -442,11 +460,94 @@ mod tests {
         let o = rect(0.0, 0.0, 1000.0, 300.0);
         let a = pattern(o, rect(60.0, 0.0, 100.0, 40.0));
         let b = pattern(o, rect(67.0, 0.0, 100.0, 40.0));
-        let (xa, xb) = (grid_xs(&a), grid_xs(&b));
-        for x in xa.iter().filter(|x| xb.contains(x)) {
-            assert_eq!(x % GRID_MM, 0.0);
-        }
-        assert!(xa.contains(&100.0) && xb.contains(&100.0));
+        assert_eq!(grid_xs(&a), vec![100.0, 150.0]);
+        assert_eq!(grid_xs(&b), vec![100.0, 150.0]);
+    }
+
+    #[test]
+    fn grid_includes_edges_on_grid_lines() {
+        let strokes = pattern(rect(0.0, 0.0, 1000.0, 300.0), rect(50.0, 0.0, 50.0, 40.0));
+        assert_eq!(grid_xs(&strokes), vec![50.0, 100.0]);
+    }
+
+    #[test]
+    fn grid_handles_negative_coordinates() {
+        let strokes = pattern(
+            rect(-200.0, 0.0, 1000.0, 300.0),
+            rect(-120.0, 0.0, 100.0, 40.0),
+        );
+        assert_eq!(grid_xs(&strokes), vec![-100.0, -50.0]);
+    }
+
+    fn diagonals(strokes: &[Stroke]) -> usize {
+        strokes
+            .iter()
+            .filter(|s| matches!(s, Stroke::Diagonal { .. }))
+            .count()
+    }
+
+    fn radii(strokes: &[Stroke]) -> Vec<f64> {
+        strokes
+            .iter()
+            .filter_map(|s| match s {
+                Stroke::Circle { radius, .. } => Some(*radius),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn diagonal_missing_area_inside_outline_is_skipped() {
+        // Obdélník uvnitř obrysu, ale mezi oběma úhlopříčkami.
+        let strokes = pattern(rect(0.0, 0.0, 1000.0, 300.0), rect(450.0, 0.0, 100.0, 20.0));
+        assert_eq!(diagonals(&strokes), 0);
+    }
+
+    #[test]
+    fn diagonal_crossing_area_without_endpoint_inside() {
+        let strokes = pattern(
+            rect(0.0, 0.0, 1000.0, 300.0),
+            rect(400.0, 100.0, 200.0, 100.0),
+        );
+        assert_eq!(diagonals(&strokes), 2);
+    }
+
+    #[test]
+    fn circle_with_center_inside_area() {
+        // Střed (500, 150) leží uvnitř; nejvzdálenější roh je ve vzdálenosti ≈ 111,8.
+        let strokes = pattern(
+            rect(0.0, 0.0, 1000.0, 300.0),
+            rect(400.0, 100.0, 200.0, 100.0),
+        );
+        assert_eq!(radii(&strokes), vec![100.0]);
+    }
+
+    #[test]
+    fn circle_on_farthest_bound_is_included() {
+        // Nejvzdálenější roh (200, 100) od středu (500, 500): přesně 500.
+        let strokes = pattern(
+            rect(0.0, 0.0, 1000.0, 1000.0),
+            rect(200.0, 100.0, 100.0, 100.0),
+        );
+        assert_eq!(radii(&strokes).last(), Some(&500.0));
+    }
+
+    #[test]
+    fn circle_on_nearest_bound_is_included() {
+        // Nejbližší roh (800, 900) od středu (500, 500): přesně 500.
+        let strokes = pattern(
+            rect(0.0, 0.0, 1000.0, 1000.0),
+            rect(800.0, 900.0, 100.0, 100.0),
+        );
+        assert_eq!(radii(&strokes).first(), Some(&500.0));
+    }
+
+    #[test]
+    fn huge_rects_are_invalid() {
+        let o = rect(0.0, 0.0, 1000.0, 300.0);
+        assert!(pattern(o, rect(0.0, 0.0, 1e300, 100.0)).is_empty());
+        assert!(pattern(rect(0.0, 0.0, 1000.0, 1e300), o).is_empty());
+        assert!(pattern(o, rect(1e300, 0.0, 100.0, 100.0)).is_empty());
     }
 
     #[test]
