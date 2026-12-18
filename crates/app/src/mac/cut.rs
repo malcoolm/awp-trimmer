@@ -33,7 +33,7 @@ const PANEL_FAILED: &str = "panel pro výběr obrázku nejde otevřít";
 /// Chyba, když adresář úložiště nejde zjistit.
 pub const NO_STORE: &str = "úložiště aplikace nejde najít";
 /// Chyba, když se krájí jiný obrázek.
-const BUSY: &str = "krájení už běží";
+pub(super) const BUSY: &str = "krájení už běží";
 
 /// Upozornění na nízké rozlišení: obrázek se pro displej zvětší `magnification`×.
 pub fn warning_text(name: &str, magnification: f64) -> String {

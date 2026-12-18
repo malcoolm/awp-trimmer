@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Oprávnění hlavního okna.",
-  "windows": ["main"],
+  "description": "Oprávnění hlavního okna a oken doladění.",
+  "windows": ["main", "doladeni-*"],
   "permissions": ["core:default"]
 }

@@ -15,6 +15,7 @@ use super::settle::Settle;
 use super::space::SpaceLog;
 use super::sync::{reapply, sync};
 use super::tray::TrayMenu;
+use super::tuning::cancel_if_stale;
 
 /// Jak dlouho musí být po poslední události klid, než se sestava přečte znovu.
 pub const SETTLE_DELAY: Duration = Duration::from_secs(2);
@@ -101,6 +102,8 @@ pub(super) fn seed_space_log(failure: Option<String>) {
 pub(super) fn refresh(app: &AppHandle, mtm: MainThreadMarker) {
     let synced = sync(mtm, app.state::<AppStore>().0.as_ref());
     seed_space_log(synced.failure);
+    // Doladění změněné nebo nečitelné sestavy nemá smysl: okna by ležela jinde než displeje.
+    cancel_if_stale(app, synced.setup.as_ref());
     // Po krájení volá `refresh` i `complete`, ještě ve stavu `Busy`; znovunakrájení se tak
     // nespustí samo znovu, jen se odloží (`recut_if_needed`). `complete` běží přes
     // `run_on_main_thread`, tedy až po návratu odsud.

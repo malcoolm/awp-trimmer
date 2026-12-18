@@ -1,5 +1,5 @@
 //! Aplikace v liště (Tauri): stav aktuální sestavy, ikona s menu, okno, hlídání změn
-//! a krájení obrázku.
+//! krájení obrázku a doladění rozmístění obrazcem.
 
 pub mod arrange;
 pub mod current;
@@ -9,6 +9,7 @@ pub mod settle;
 pub mod space;
 pub mod sync;
 pub mod tray;
+pub mod tuning;
 pub mod watch;
 
 use std::sync::Mutex;
@@ -21,6 +22,7 @@ use current::CurrentSetup;
 use cut::CutState;
 use sync::sync;
 use tray::create_tray;
+use tuning::TuningState;
 
 /// Úložiště aplikace; `None`, když jeho adresář nejde zjistit.
 pub struct AppStore(pub Option<Store>);
@@ -29,6 +31,7 @@ pub struct AppStore(pub Option<Store>);
 pub fn run() {
     let builder = tauri::Builder::default()
         .manage(CutState::default())
+        .manage(TuningState::default())
         .invoke_handler(tauri::generate_handler![
             arrange::nahled_obrazku,
             arrange::pouzit_rozmisteni,
@@ -36,7 +39,13 @@ pub fn run() {
             arrange::ulozit_ramecek,
             current::aktualni_sestava,
             cut::vybrat_obrazek,
-            cut::stav_krajeni
+            cut::stav_krajeni,
+            tuning::zahajit_doladeni,
+            tuning::stav_doladeni,
+            tuning::doladeni_vybrat,
+            tuning::doladeni_posun,
+            tuning::doladeni_potvrdit,
+            tuning::doladeni_zrusit
         ])
         .setup(|app| {
             let mtm = MainThreadMarker::new().expect("setup běží v hlavním vlákně");
@@ -73,13 +82,17 @@ pub fn run() {
             app.manage(tray);
             Ok(())
         })
-        .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
+        .on_window_event(|window, event| match event {
+            // Zavření hlavního okna ho jen skryje; okna doladění se zavřou doopravdy.
+            WindowEvent::CloseRequested { api, .. } if window.label() == tuning::MAIN_WINDOW => {
                 api.prevent_close();
                 if let Err(e) = window.hide() {
                     eprintln!("skrytí okna selhalo: {e}");
                 }
             }
+            // Zavřené okno doladění zruší celé doladění.
+            WindowEvent::Destroyed => tuning::window_destroyed(window.app_handle(), window.label()),
+            _ => {}
         });
     // Zásada „Accessory“ se musí nastavit před spuštěním smyčky: tao při startu nejdřív
     // použije výchozí „Regular“ (ikona v Docku, převzetí fokusu), a to před voláním `setup`.

@@ -17,7 +17,7 @@ use super::AppStore;
 use super::cut::{NO_STORE, start_recut};
 
 /// Chyba, když okno posílá rozmístění pro jinou než právě připojenou sestavu.
-const SETUP_CHANGED: &str = "sestava se mezitím změnila";
+pub(super) const SETUP_CHANGED: &str = "sestava se mezitím změnila";
 /// Chyba náhledu sestavy bez obrázku v knihovně.
 const NO_IMAGE: &str = "sestava nemá obrázek v knihovně";
 
@@ -41,7 +41,7 @@ pub fn image_for_key(state: &State, key: &str) -> Option<String> {
 
 /// Právě připojená sestava; čte displeje, takže se volá jen v hlavním vlákně (synchronní
 /// příkaz).
-fn current_displays() -> Result<Setup, String> {
+pub(super) fn current_displays() -> Result<Setup, String> {
     let mtm = MainThreadMarker::new().ok_or("displeje se čtou jen v hlavním vlákně")?;
     awp_macos::displays(mtm)
         .map(|displays| Setup::from_displays(&displays))
