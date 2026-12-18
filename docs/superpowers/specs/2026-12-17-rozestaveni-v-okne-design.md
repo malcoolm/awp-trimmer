@@ -126,8 +126,8 @@ pokračuje. Má být ve vánočním vydání 0.5.0 (do 23. 12.).
 - Tažení přes pointer události (`pointerdown`/`move`/`up` s `setPointerCapture`), převod px→mm
   pevným měřítkem; po každém posunu `snap` (bez ⌥). Šipky na vybraném displeji (stůl má
   fokus), Shift ×10.
-- Pod stolem: „{jméno}: x {x} mm · y {y} mm“ vybraného displeje (zaokrouhleno na mm; od #29
-  vůči vztažnému, největšímu displeji, viz `2026-12-18-ramecky-a-polohy-v-mm-design.md`), „Podle
+- Pod stolem: „{jméno}: x {x} mm · y {y} mm“ vybraného displeje (zaokrouhleno na mm; od #29 na desetiny
+  a vůči vztažnému, největšímu displeji, viz `2026-12-18-ramecky-a-polohy-v-mm-design.md`), „Podle
   systému“, „Použít“ a případně „Displeje se překrývají“ / „Nejdřív vyberte obrázek“.
 - „Podrobnosti“ (`<details>`) s dnešní tabulkou displejů.
 

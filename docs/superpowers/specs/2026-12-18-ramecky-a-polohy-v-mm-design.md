@@ -89,7 +89,8 @@ pub struct Bezels { pub left: f64, pub right: f64, pub top: f64, pub bottom: f64
 a dítětem, které leží na straně `side` rodiče, je rámeček rodiče na straně `side` + rámeček
 dítěte na protější straně. Nezadaný rámeček = `DEFAULT_GAP_MM / 2` (7,5 mm), takže bez
 zadaných rámečků vyjde přesně dnešní rozmístění. Stejně se počítá mezera u displeje, který
-s umístěnými nesousedí (`place_detached`).
+s umístěnými nesousedí (`place_detached`), i v záložním umístění vpravo od všech
+(mezera k nejpravějšímu displeji).
 
 Všechna místa, která dnes předávají `DEFAULT_GAP_MM` (krájení nového obrázku,
 `recut(None)`, automatické znovunakrájení, `layout_view` pro „Podle systému“), dostanou
@@ -123,15 +124,16 @@ Notebook   … [ 425 ] [  0 ] │          [ 6 ] [ 6 ]  [ 8 ]  [15 ]
   můžou mít i zápornou polohu. Zadané číslo tak vždy znamená „tolik mm od vztažného
   displeje“ a po zadání žádné jiné číslo neposkočí. Zamítnuto b) „posunuté do počátku“:
   po zadání se měnila čísla i u displeje, se kterým uživatel nepohnul.
-  Popisek „{jméno}: x … mm · y … mm“ pod stolem (#28) ukazuje totéž. Uložené rozmístění
+  Popisek „{jméno}: x … mm · y … mm“ pod stolem (#28) ukazuje totéž (také na desetiny). Uložené rozmístění
   v `state.json` zůstává posunuté do počátku (beze změny formátu); vztažná soustava je jen
   věc zobrazení a zadávání.
   Potvrzení políčka (Enter nebo opuštění) nastaví polohu displeje v neuložené úpravě
   `LayoutEdit` (přepočtem z vztažné soustavy) a vybere ho; stůl se překreslí (výřez stolu
   podle `desk_view_after_move`). Uloží „Použít“ jako u tažení. Překryv hlídá stůl jako dnes. Políčka jsou neaktivní za stejných podmínek jako
   tažení (sestava bez obrázku, probíhá krájení).
-- **Rámečky** se uloží hned po potvrzení políčka (nový příkaz aplikace, zápis přes
-  `Store::update`), nekrájí se. Ukazují uloženou hodnotu, nezadaný rámeček prázdné políčko
+- **Rámečky** se uloží hned po potvrzení políčka (příkaz aplikace `ulozit_ramecek` s jednou
+  stranou, zápis přes `Store::update`; ostatní strany se doplní ze stavu, takže dvě rychlé
+  změny po sobě se nepřepíšou), nekrájí se. Ukazují uloženou hodnotu, nezadaný rámeček prázdné políčko
   s nápovědou „7,5“. Smazání hodnoty vrátí rámeček na nezadaný. Rámečky jde zadat i
   u sestavy bez obrázku.
 - **Kontrola:** rámeček číslo 0–1000 mm, poloha číslo s nejvýš 10 000 mm v absolutní
@@ -139,8 +141,9 @@ Notebook   … [ 425 ] [  0 ] │          [ 6 ] [ 6 ]  [ 8 ]  [15 ]
   tabulkou je hláška, např. „Rámeček musí být číslo od 0 do 1000 mm“, „Poloha musí být
   číslo v mm“. Desetinná čárka i tečka platí. Kontrolu hodnot dělá jádro (testovatelné),
   příkaz aplikace ji zopakuje.
-- Po uložení rámečků se pohled znovu načte, takže „Podle systému“ hned počítá s novými
-  rámečky. U sestavy s uloženým rozmístěním se stůl nezmění a neuložená úprava zůstane.
+- Příkaz po uložení vrátí nové rozmístění sestavy a okno ho použije bez nového načtení
+  (seznam „Podrobnosti“ zůstane otevřený a fokus v tabulce), takže „Podle systému“ hned
+  počítá s novými rámečky (upřesněno po závěrečné kontrole). U sestavy s uloženým rozmístěním se stůl nezmění a neuložená úprava zůstane.
   U sestavy bez uloženého (platného) rozmístění se stůl hned přepne na rozmístění odvozené
   s novými rámečky a neuložená úprava se zahodí podle dnešního pravidla
   `LayoutEdit::continue_from` (*volba návrhu*: odvozené rozmístění má rámečky ukazovat).
