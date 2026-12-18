@@ -3,6 +3,7 @@
 
 use awp_core::adjacency::Side;
 use awp_core::layout::PhysicalLayout;
+use awp_core::tuning::TuningView;
 use awp_core::view::{CutStatus, LayoutView, SetupView};
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -17,6 +18,26 @@ extern "C" {
 
     #[wasm_bindgen(js_namespace = ["window", "__TAURI__", "event"], js_name = listen, catch)]
     async fn listen(event: &str, handler: &Closure<dyn Fn(JsValue)>) -> Result<JsValue, JsValue>;
+
+    /// Okno Tauri, ve kterém stránka běží.
+    type OknoTauri;
+
+    #[wasm_bindgen(js_namespace = ["window", "__TAURI__", "window"], js_name = getCurrentWindow, catch)]
+    fn get_current_window() -> Result<OknoTauri, JsValue>;
+
+    #[wasm_bindgen(method, getter)]
+    fn label(this: &OknoTauri) -> String;
+}
+
+/// Označení (label) okna Tauri, ve kterém stránka běží; `None` mimo Tauri.
+pub fn oznaceni_okna() -> Option<String> {
+    match get_current_window() {
+        Ok(okno) => Some(okno.label()),
+        Err(e) => {
+            leptos::logging::error!("okno Tauri nejde zjistit: {}", chyba(&e));
+            None
+        }
+    }
 }
 
 fn chyba(e: &JsValue) -> String {
@@ -155,4 +176,65 @@ pub fn on_setup_changed(f: impl Fn() + 'static) {
 /// Zavolá `f` při každé události `krajeni-zmeneno`.
 pub fn on_cut_changed(f: impl Fn() + 'static) {
     listen_event("krajeni-zmeneno", f);
+}
+
+/// Zavolá `f` při každé události `doladeni-zmeneno`.
+pub fn on_tuning_changed(f: impl Fn() + 'static) {
+    listen_event("doladeni-zmeneno", f);
+}
+
+/// Příkaz `cmd` s argumenty `args` bez návratové hodnoty; chyba jako text.
+async fn prikaz(cmd: &str, args: JsValue) -> Result<(), String> {
+    invoke_with(cmd, args)
+        .await
+        .map(|_| ())
+        .map_err(|e| chyba(&e))
+}
+
+/// Příkaz `cmd` bez argumentů a bez návratové hodnoty; chyba jako text.
+async fn prikaz_bez_argumentu(cmd: &str) -> Result<(), String> {
+    invoke(cmd).await.map(|_| ()).map_err(|e| chyba(&e))
+}
+
+/// Příkaz `zahajit_doladeni`: zahájí doladění rozmístění `layout` sestavy `key` a otevře
+/// okno doladění přes každý displej.
+pub async fn zahajit_doladeni(key: &str, layout: &PhysicalLayout) -> Result<(), String> {
+    prikaz("zahajit_doladeni", args(&Pouziti { key, layout })?).await
+}
+
+/// Příkaz `stav_doladeni`: stav doladění (`None`, když neběží), nebo text chyby.
+pub async fn stav_doladeni() -> Result<Option<TuningView>, String> {
+    let hodnota = invoke("stav_doladeni").await.map_err(|e| chyba(&e))?;
+    serde_wasm_bindgen::from_value(hodnota).map_err(|e| e.to_string())
+}
+
+#[derive(Serialize)]
+struct Index {
+    index: usize,
+}
+
+/// Příkaz `doladeni_vybrat`: vybere displej `index`, jehož obrazec se bude posouvat.
+pub async fn doladeni_vybrat(index: usize) -> Result<(), String> {
+    prikaz("doladeni_vybrat", args(&Index { index })?).await
+}
+
+#[derive(Serialize)]
+struct Posun {
+    dx: f64,
+    dy: f64,
+}
+
+/// Příkaz `doladeni_posun`: posune obrazec na vybraném displeji o (`dx`, `dy`) mm.
+pub async fn doladeni_posun(dx: f64, dy: f64) -> Result<(), String> {
+    prikaz("doladeni_posun", args(&Posun { dx, dy })?).await
+}
+
+/// Příkaz `doladeni_potvrdit`: uloží doladěné rozmístění a nakrájí podle něj obrázek.
+pub async fn doladeni_potvrdit() -> Result<(), String> {
+    prikaz_bez_argumentu("doladeni_potvrdit").await
+}
+
+/// Příkaz `doladeni_zrusit`: zruší doladění bez uložení.
+pub async fn doladeni_zrusit() -> Result<(), String> {
+    prikaz_bez_argumentu("doladeni_zrusit").await
 }

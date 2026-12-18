@@ -18,11 +18,15 @@ js-sys = "0.3"
 web-sys = { version = "0.3", features = [
   "Blob",
   "BlobPropertyBag",
+  "CanvasRenderingContext2d",
   "Element",
+  "HtmlCanvasElement",
   "HtmlInputElement",
   "KeyboardEvent",
+  "Location",
   "PointerEvent",
   "Url",
+  "UrlSearchParams",
 ] }
 
 [lints]

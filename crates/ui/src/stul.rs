@@ -479,6 +479,16 @@ pub fn Stul(
         upravit(&mut |e| e.layout = system.clone());
         prepocitat();
     };
+    let doladit = move |_| {
+        selhani.set(None);
+        let key = view.with(|v| v.key.clone());
+        let rozmisteni = normalized(&layout());
+        wasm_bindgen_futures::spawn_local(async move {
+            if let Err(text) = tauri::zahajit_doladeni(&key, &rozmisteni).await {
+                selhani.set(Some(format!("Doladění nejde spustit: {text}")));
+            }
+        });
+    };
     let pouzit = move |_| {
         if odesila.get_untracked() {
             return;
@@ -525,6 +535,9 @@ pub fn Stul(
             <span class="poloha">{poloha}</span>
             <button on:click=podle_systemu disabled=move || !lze_upravit()>
                 "Podle systému"
+            </button>
+            <button on:click=doladit disabled=move || !lze_upravit()>
+                "Doladit obrazcem"
             </button>
             <button on:click=pouzit disabled=move || !lze_pouzit()>
                 "Použít"
