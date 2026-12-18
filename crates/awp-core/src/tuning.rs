@@ -92,6 +92,7 @@ impl Tuning {
     }
 
     pub fn view(&self) -> TuningView {
+        // Členové sestavy jsou navzájem různí, takže člena lze přiřadit k indexu displeje.
         let overlapping = overlaps(&self.layout);
         TuningView {
             key: self.key.clone(),
@@ -243,6 +244,7 @@ mod tests {
             .map(|d| d.rect.x)
             .fold(f64::INFINITY, f64::min);
         assert_eq!(min_x, 0.0);
+        assert_eq!(l.displays[1].rect.x - l.displays[0].rect.x, 620.0);
     }
 
     #[test]
@@ -267,5 +269,32 @@ mod tests {
     fn offset_text_formats_sign_and_comma() {
         assert_eq!(offset_text(3.0, -1.0), "posunuto o x +3 mm, y \u{2212}1 mm");
         assert_eq!(offset_text(0.5, 0.0), "posunuto o x +0,5 mm, y 0 mm");
+    }
+
+    #[test]
+    fn overlapping_leaves_out_third_display() {
+        let mut layout = two();
+        let mut third = layout.displays[1].clone();
+        third.member = member(2);
+        third.rect.x = 2000.0;
+        layout.displays.push(third);
+        let mut t = Tuning::new("k".into(), vec![], layout);
+        t.select(1);
+        t.nudge_pattern(100.0, 0.0);
+        assert_eq!(t.view().overlapping, vec![0, 1]);
+    }
+
+    #[test]
+    fn offset_text_rounds_to_tenths() {
+        assert_eq!(offset_text(-0.04, 10.25), "posunuto o x 0 mm, y +10,3 mm");
+    }
+
+    #[test]
+    fn nudge_moves_only_first_display_when_selected() {
+        let mut t = tuning();
+        t.select(0);
+        t.nudge_pattern(2.0, 0.0);
+        assert_eq!(t.layout.displays[0].rect.x, -2.0);
+        assert_eq!(t.layout.displays[1], t.start.displays[1]);
     }
 }
