@@ -1,5 +1,5 @@
 //! Úpravy rozmístění displejů v okně (spec `2026-12-17-rozestaveni-v-okne-design.md`):
-//! překryv, přichytávání hran a středů a posun do počátku.
+//! překryv, přichytávání hran a středů, posun do počátku a výřez stolu.
 
 use std::collections::BTreeSet;
 
@@ -98,6 +98,51 @@ pub fn normalized(layout: &PhysicalLayout) -> PhysicalLayout {
         d.rect.y -= min_y;
     }
     out
+}
+
+/// Okraj výřezu stolu kolem obsahu jako podíl delší strany obrysu (místo pro odtažení).
+const DESK_MARGIN: f64 = 0.06;
+
+/// Výřez stolu v mm, který ukazuje všechny `rects` (displeje a obrázek) s okrajem;
+/// `None`, když není co ukázat.
+pub fn desk_view(rects: impl IntoIterator<Item = RectMm>) -> Option<RectMm> {
+    let bounds = bounds(rects)?;
+    let margin = DESK_MARGIN * bounds.width.max(bounds.height);
+    Some(RectMm {
+        x: bounds.x - margin,
+        y: bounds.y - margin,
+        width: bounds.width + 2.0 * margin,
+        height: bounds.height + 2.0 * margin,
+    })
+}
+
+/// Výřez stolu po posunu displeje: zůstává `current`, dokud se do něj obsah vejde, aby se
+/// nehýbaly displeje, se kterými uživatel nepohnul; jinak nový podle [`desk_view`].
+pub fn desk_view_after_move(
+    current: RectMm,
+    rects: impl IntoIterator<Item = RectMm>,
+) -> Option<RectMm> {
+    let rects: Vec<RectMm> = rects.into_iter().collect();
+    let bounds = bounds(rects.iter().copied())?;
+    let fits = bounds.x >= current.x
+        && bounds.y >= current.y
+        && bounds.x + bounds.width <= current.x + current.width
+        && bounds.y + bounds.height <= current.y + current.height;
+    if fits { Some(current) } else { desk_view(rects) }
+}
+
+/// Nejmenší obdélník, který obsahuje všechny `rects`.
+fn bounds(rects: impl IntoIterator<Item = RectMm>) -> Option<RectMm> {
+    rects
+        .into_iter()
+        .map(|r| (r.x, r.y, r.x + r.width, r.y + r.height))
+        .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))
+        .map(|(x1, y1, x2, y2)| RectMm {
+            x: x1,
+            y: y1,
+            width: x2 - x1,
+            height: y2 - y1,
+        })
 }
 
 #[cfg(test)]
@@ -202,6 +247,38 @@ mod tests {
         let l = layout(&[rect(0.0, 0.0, 100.0, 50.0)]);
         let proposed = rect(1.0, 1.0, 100.0, 50.0);
         assert_eq!(snap(&l, 0, proposed, SNAP_MM), proposed);
+    }
+
+    #[test]
+    fn desk_view_is_bounds_with_margin() {
+        let rects = [rect(0.0, 0.0, 100.0, 50.0), rect(100.0, 0.0, 100.0, 50.0)];
+        // Obrys 200 × 50, okraj 6 % delší strany = 12 mm.
+        assert_eq!(desk_view(rects), Some(rect(-12.0, -12.0, 224.0, 74.0)));
+    }
+
+    #[test]
+    fn desk_view_of_nothing_is_none() {
+        assert_eq!(desk_view([]), None);
+    }
+
+    #[test]
+    fn desk_view_stays_while_content_fits() {
+        let before = [rect(0.0, 0.0, 100.0, 50.0), rect(100.0, 0.0, 100.0, 50.0)];
+        let current = desk_view(before).unwrap();
+        // Druhý displej odjede o 10 mm doprava, pořád se vejde do okraje.
+        let after = [rect(0.0, 0.0, 100.0, 50.0), rect(110.0, 0.0, 100.0, 50.0)];
+        assert_eq!(desk_view_after_move(current, after), Some(current));
+        // Přisunutí zpět výřez také nemění.
+        let closer = [rect(0.0, 0.0, 100.0, 50.0), rect(90.0, 0.0, 100.0, 50.0)];
+        assert_eq!(desk_view_after_move(current, closer), Some(current));
+    }
+
+    #[test]
+    fn desk_view_refits_when_content_leaves() {
+        let before = [rect(0.0, 0.0, 100.0, 50.0), rect(100.0, 0.0, 100.0, 50.0)];
+        let current = desk_view(before).unwrap();
+        let after = [rect(0.0, 0.0, 100.0, 50.0), rect(130.0, 0.0, 100.0, 50.0)];
+        assert_eq!(desk_view_after_move(current, after), desk_view(after));
     }
 
     #[test]

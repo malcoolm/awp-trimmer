@@ -44,8 +44,11 @@ pokračuje. Má být ve vánočním vydání 0.5.0 (do 23. 12.).
 - Stůl ukazuje **celý náhled obrázku** ztlumený, umístěný podle výchozího výřezu (část
   obrázku mimo výřez přesahuje obrys displejů jako v mockupu A); velikost a okraje stolu se
   počítají z obrysu displejů i obrázku.
-- Měřítko stolu se během tažení nemění (spočítá se při načtení a po puštění displeje), aby
-  displej „neutíkal“ pod kurzorem.
+- Měřítko stolu se během tažení nemění, aby displej „neutíkal“ pod kurzorem. Výřez stolu se
+  spočítá při načtení; po puštění displeje, posunu šipkou nebo „Podle systému“ zůstává stejný,
+  dokud se do něj displeje i obrázek vejdou, a přepočítá se, jen když něco vyjede ven. Displej,
+  se kterým uživatel nepohnul, tak na stole stojí (upřesněno při ověření na sestavě: dřív se
+  stůl přepočítal po každém posunu a nepohnutý displej se posouval opačným směrem).
 
 ## Cíle
 

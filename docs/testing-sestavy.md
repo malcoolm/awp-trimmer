@@ -188,7 +188,7 @@ z Terminálu. Na sestavě s Delly se body projdou znovu po Novém roce.
 |---|---|---|---|
 | 1 | otevřu okno | displeje ve skutečných proporcích v uloženém rozmístění, pod nimi náhled obrázku, mimo displeje ztlumený; tabulka displejů je pod „Podrobnosti“ | |
 | 2 | přetáhnu iPad | posouvá se za kurzorem, pod stolem se mění „iPad: x … mm · y … mm“; u hrany nebo středu notebooku se přichytí, s ⌥ ne | |
-| 3 | kliknu na displej a posouvám ho šipkami | 1 mm na stisk, se Shiftem 10 mm, bez přichytávání | |
+| 3 | kliknu na displej a posouvám ho šipkami | 1 mm na stisk, se Shiftem 10 mm, bez přichytávání; druhý displej na stole stojí, dokud iPad nevyjede ze stolu (pak se stůl jednou přepočítá) | |
 | 4 | přetáhnu iPad přes notebook | oba displeje červeně, „Použít“ neaktivní, „Displeje se překrývají“ | |
 | 5 | upravím rozmístění a dám „Použít“ | tlačítko ukáže „Krájím…“, pak pozadí odpovídá náhledu (obraz přes mezeru navazuje), `layout` v `state.json` je nový; „Použít“ je zase neaktivní | |
 | 6 | dám „Podle systému“ | rozmístění odvozené ze systému, „Použít“ aktivní, když se liší od uloženého | |

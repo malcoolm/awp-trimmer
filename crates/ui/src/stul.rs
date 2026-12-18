@@ -1,7 +1,7 @@
 //! Stůl s displeji (story #28): displeje ve skutečných proporcích s náhledem obrázku pod
 //! nimi, tažení myší, šipky, přichytávání, překryv a použití rozmístění.
 
-use awp_core::arrange::{SNAP_MM, normalized, overlaps, snap};
+use awp_core::arrange::{SNAP_MM, desk_view, desk_view_after_move, normalized, overlaps, snap};
 use awp_core::crop::preview_rect;
 use awp_core::layout::{PhysicalLayout, RectMm};
 use awp_core::view::{CutStatus, LayoutEdit, LayoutView};
@@ -15,8 +15,6 @@ use crate::tauri;
 const MAX_SIRKA_PX: f64 = 820.0;
 /// Největší výška stolu v pixelech okna.
 const MAX_VYSKA_PX: f64 = 340.0;
-/// Okraj stolu kolem displejů a obrázku jako podíl delší strany.
-const OKRAJ: f64 = 0.06;
 /// Posun šipkou v mm, se Shiftem `KROK_SHIFT_MM`.
 const KROK_MM: f64 = 1.0;
 const KROK_SHIFT_MM: f64 = 10.0;
@@ -28,56 +26,52 @@ pub struct Nacteno {
     pub nahled: Result<Option<String>, String>,
 }
 
-/// Převod mm na pixely stolu: počátek (mm) a měřítko, k tomu rozměr stolu v px.
+/// Převod mm na pixely stolu: výřez stolu v mm a měřítko, k tomu rozměr stolu v px.
 #[derive(Debug, Clone, Copy)]
 struct Meritko {
-    x0: f64,
-    y0: f64,
+    vyrez: RectMm,
     px_na_mm: f64,
     sirka: f64,
     vyska: f64,
 }
 
 impl Meritko {
+    /// Měřítko, při kterém se výřez `vyrez` vejde na stůl.
+    fn pro(vyrez: Option<RectMm>) -> Self {
+        let Some(vyrez) = vyrez.filter(|v| v.width > 0.0 && v.height > 0.0) else {
+            return Meritko {
+                vyrez: RectMm {
+                    x: 0.0,
+                    y: 0.0,
+                    width: MAX_SIRKA_PX,
+                    height: MAX_VYSKA_PX,
+                },
+                px_na_mm: 1.0,
+                sirka: MAX_SIRKA_PX,
+                vyska: MAX_VYSKA_PX,
+            };
+        };
+        let px_na_mm = (MAX_SIRKA_PX / vyrez.width).min(MAX_VYSKA_PX / vyrez.height);
+        Meritko {
+            vyrez,
+            px_na_mm,
+            sirka: vyrez.width * px_na_mm,
+            vyska: vyrez.height * px_na_mm,
+        }
+    }
+
     fn x(&self, mm: f64) -> f64 {
-        (mm - self.x0) * self.px_na_mm
+        (mm - self.vyrez.x) * self.px_na_mm
     }
 
     fn y(&self, mm: f64) -> f64 {
-        (mm - self.y0) * self.px_na_mm
+        (mm - self.vyrez.y) * self.px_na_mm
     }
 }
 
-/// Měřítko, při kterém se na stůl vejdou všechny displeje i obrázek s okrajem.
-fn meritko(layout: &PhysicalLayout, obrazek: Option<RectMm>) -> Meritko {
-    let rects = layout.displays.iter().map(|d| d.rect).chain(obrazek);
-    let (mut x1, mut y1, mut x2, mut y2) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
-    for r in rects {
-        x1 = x1.min(r.x);
-        y1 = y1.min(r.y);
-        x2 = x2.max(r.x + r.width);
-        y2 = y2.max(r.y + r.height);
-    }
-    if x1 > x2 || y1 > y2 {
-        return Meritko {
-            x0: 0.0,
-            y0: 0.0,
-            px_na_mm: 1.0,
-            sirka: MAX_SIRKA_PX,
-            vyska: MAX_VYSKA_PX,
-        };
-    }
-    let okraj = OKRAJ * (x2 - x1).max(y2 - y1);
-    let (x0, y0) = (x1 - okraj, y1 - okraj);
-    let (sirka_mm, vyska_mm) = (x2 - x1 + 2.0 * okraj, y2 - y1 + 2.0 * okraj);
-    let px_na_mm = (MAX_SIRKA_PX / sirka_mm).min(MAX_VYSKA_PX / vyska_mm);
-    Meritko {
-        x0,
-        y0,
-        px_na_mm,
-        sirka: sirka_mm * px_na_mm,
-        vyska: vyska_mm * px_na_mm,
-    }
+/// Displeje a obrázek, které musí být na stole vidět.
+fn obsah(layout: &PhysicalLayout, obrazek: Option<RectMm>) -> Vec<RectMm> {
+    layout.displays.iter().map(|d| d.rect).chain(obrazek).collect()
 }
 
 /// Probíhající tažení displeje: kde začalo (px okna) a obdélník displeje na začátku.
@@ -130,12 +124,17 @@ pub fn Stul(
     };
     let rect_of = move |i: usize| layout().displays.get(i).map(|d| d.rect);
     let obrys_obrazku = move |l: &PhysicalLayout| obrazek.and_then(|img| preview_rect(l, img));
-    let meritko_ted = move || {
+    let obsah_ted = move || {
         let l = layout();
-        meritko(&l, obrys_obrazku(&l))
+        obsah(&l, obrys_obrazku(&l))
     };
-    let mer = RwSignal::new(meritko_ted());
-    let prepocitat = move || mer.set(meritko_ted());
+    let mer = RwSignal::new(Meritko::pro(desk_view(obsah_ted())));
+    // Po posunu zůstává výřez stolu stejný, dokud se do něj vše vejde: displeje, se kterými
+    // uživatel nepohnul, tak zůstávají na místě.
+    let prepocitat = move || {
+        let vyrez = mer.get_untracked().vyrez;
+        mer.set(Meritko::pro(desk_view_after_move(vyrez, obsah_ted())));
+    };
 
     // Rozmístění se právě odesílá (ochrana proti dvojímu kliknutí, než přijde „Krájím…“).
     let odesila = RwSignal::new(false);
