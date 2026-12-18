@@ -4,7 +4,8 @@ use serde::{Deserialize, Serialize};
 
 use std::collections::BTreeMap;
 
-use crate::bezel::member_bezels;
+use crate::arrange::reference_index;
+use crate::bezel::{SideBezels, member_bezels};
 use crate::cut::DEFAULT_GAP_MM;
 use crate::display::{PixelSize, Rotation, SizeMm};
 use crate::layout::{LayoutOutcome, PhysicalLayout, derive_layout, layout_for};
@@ -57,6 +58,10 @@ pub struct LayoutView {
     pub saved: bool,
     /// Rozměr kopie obrázku sestavy v knihovně (pro výřez); `None` bez obrázku.
     pub image: Option<PixelSize>,
+    /// Rámečky displejů v zobrazené orientaci, v pořadí `layout.displays` (#29).
+    pub bezels: Vec<SideBezels>,
+    /// Vztažný displej pro zadávání poloh (`reference_index(&layout)`).
+    pub reference: Option<usize>,
 }
 
 /// Rozmístění sestavy `setup` pro okno.
@@ -83,6 +88,12 @@ pub fn layout_view(store: &Store, setup: &Setup) -> Result<LayoutView, StoreErro
             .iter()
             .map(|d| display_name(&d.display.name))
             .collect(),
+        bezels: setup
+            .displays
+            .iter()
+            .map(|d| bezels.get(&d.member).copied().unwrap_or_default())
+            .collect(),
+        reference: reference_index(&layout.layout),
         layout: layout.layout,
         system: derive_layout(setup, DEFAULT_GAP_MM, &bezels, &BTreeMap::new()),
         saved: stored_layout.is_some() && outcome == LayoutOutcome::Reused,
@@ -360,6 +371,43 @@ mod tests {
         fn gap(layout: &PhysicalLayout) -> f64 {
             let (a, b) = (layout.displays[0].rect, layout.displays[1].rect);
             b.x - (a.x + a.width)
+        }
+
+        #[test]
+        fn layout_view_reports_bezels_and_reference() {
+            use crate::bezel::{SideBezels, set_member_bezels};
+            use crate::display::Rotation;
+            let tmp = tempfile::tempdir().unwrap();
+            let store = Store::new(tmp.path().join("store"));
+            // Uloženo na šířku: panelový rámeček dole 20 mm.
+            let landscape = two_dells();
+            let bottom = SideBezels {
+                bottom: Some(20.0),
+                ..SideBezels::default()
+            };
+            store
+                .update(|s| {
+                    set_member_bezels(&mut s.monitors, &landscape.displays[0].member, bottom)
+                })
+                .unwrap();
+            // Levý Dell otočený o 90°: dolní rámeček panelu je teď vlevo.
+            let mut rotated = dell(1, DELL_L, 0.0, 0.0);
+            rotated.rotation = Rotation::R90;
+            let setup = Setup::from_displays(&[rotated, dell(2, DELL_R, 1080.0, 0.0)]);
+            let view = layout_view(&store, &setup).unwrap();
+            let i = setup
+                .displays
+                .iter()
+                .position(|d| d.display.system_id == 1)
+                .unwrap();
+            assert_eq!(view.bezels.len(), 2);
+            assert_eq!(view.bezels[i].left, Some(20.0));
+            assert_eq!(view.bezels[1 - i], SideBezels::default());
+            assert_eq!(
+                view.reference,
+                crate::arrange::reference_index(&view.layout)
+            );
+            assert!(view.reference.is_some());
         }
 
         #[test]
