@@ -1,7 +1,7 @@
 //! Kořenová komponenta: název sestavy, tlačítko pro krájení obrázku s výsledkem,
-//! u neznámé sestavy nápověda, stůl s displeji a pod „Podrobnostmi“ tabulka displejů.
+//! u neznámé sestavy nápověda a stůl s displeji (pod ním „Podrobnosti“ s tabulkou displejů).
 
-use awp_core::view::{CutStatus, DisplayView, LayoutEdit, SetupView};
+use awp_core::view::{CutStatus, LayoutEdit, SetupView};
 use leptos::prelude::*;
 
 use crate::stul::{Nacteno, Stul};
@@ -61,9 +61,14 @@ fn Sestava(
     uprava: RwSignal<Option<LayoutEdit>>,
 ) -> impl IntoView {
     let klic = sestava.key.clone();
+    let obnovit = Callback::new(move |()| rozmisteni.refetch());
+    let displeje = sestava.displays.clone();
     let stul = move || {
         rozmisteni.get().map(|vysledek| match vysledek {
-            Ok(nacteno) => view! { <Stul nacteno uprava krajeni selhani /> }.into_any(),
+            Ok(nacteno) => {
+                let displeje = displeje.clone();
+                view! { <Stul nacteno uprava krajeni selhani displeje obnovit /> }.into_any()
+            }
             Err(text) => {
                 view! { <p class="chyba">{format!("Rozmístění nejde načíst: {text}")}</p> }
                     .into_any()
@@ -93,23 +98,6 @@ fn Sestava(
             })}
         <Krajeni krajeni selhani klic />
         {stul}
-        <details>
-            <summary>"Podrobnosti"</summary>
-            <table>
-            <thead>
-                <tr>
-                    <th>"Displej"</th>
-                    <th>"Rozlišení"</th>
-                    <th>"Otočení"</th>
-                    <th>"Velikost"</th>
-                    <th>"Vestavěný"</th>
-                </tr>
-            </thead>
-            <tbody>
-                {sestava.displays.into_iter().map(|d| view! { <Radek displej=d /> }).collect_view()}
-            </tbody>
-            </table>
-        </details>
     }
 }
 
@@ -153,28 +141,5 @@ fn Krajeni(
             Some(Err(text)) => view! { <p class="chyba">{text}</p> }.into_any(),
             None => ().into_any(),
         }}
-    }
-}
-
-#[component]
-fn Radek(displej: DisplayView) -> impl IntoView {
-    let rozliseni = format!(
-        "{} × {} px",
-        displej.pixel_size.width, displej.pixel_size.height
-    );
-    let otoceni = format!("{}°", displej.rotation.degrees());
-    let velikost = format!(
-        "{} × {} mm",
-        displej.size_mm.width.round(),
-        displej.size_mm.height.round()
-    );
-    view! {
-        <tr>
-            <td>{displej.name}</td>
-            <td>{rozliseni}</td>
-            <td>{otoceni}</td>
-            <td>{velikost}</td>
-            <td>{if displej.builtin { "ano" } else { "" }}</td>
-        </tr>
     }
 }

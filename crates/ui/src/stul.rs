@@ -1,11 +1,17 @@
 //! Stůl s displeji (story #28): displeje ve skutečných proporcích s náhledem obrázku pod
-//! nimi, tažení myší, šipky, přichytávání, překryv a použití rozmístění.
+//! nimi, tažení myší, šipky, přichytávání, překryv a použití rozmístění. Pod stolem
+//! „Podrobnosti“ s tabulkou displejů, polohami a rámečky v mm (#29).
 
-use awp_core::arrange::{SNAP_MM, desk_view, desk_view_after_move, normalized, overlaps, snap};
+use awp_core::adjacency::Side;
+use awp_core::arrange::{
+    SNAP_MM, desk_view, desk_view_after_move, normalized, overlaps, parse_bezel, parse_position,
+    position_from_reference, reference_index, set_position_from_reference, snap,
+};
+use awp_core::bezel::SideBezels;
 use awp_core::crop::preview_rect;
 use awp_core::layout::{PhysicalLayout, RectMm};
-use awp_core::view::{CutStatus, LayoutEdit, LayoutView};
-use leptos::ev::{KeyboardEvent, PointerEvent};
+use awp_core::view::{CutStatus, DisplayView, LayoutEdit, LayoutView};
+use leptos::ev::{Event, KeyboardEvent, PointerEvent};
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
@@ -71,7 +77,12 @@ impl Meritko {
 
 /// Displeje a obrázek, které musí být na stole vidět.
 fn obsah(layout: &PhysicalLayout, obrazek: Option<RectMm>) -> Vec<RectMm> {
-    layout.displays.iter().map(|d| d.rect).chain(obrazek).collect()
+    layout
+        .displays
+        .iter()
+        .map(|d| d.rect)
+        .chain(obrazek)
+        .collect()
 }
 
 /// Probíhající tažení displeje: kde začalo (px okna) a obdélník displeje na začátku.
@@ -88,6 +99,62 @@ fn desetiny(mm: f64) -> f64 {
     (mm * 10.0).round() / 10.0
 }
 
+/// Číslo v mm pro políčko: jedno desetinné místo s čárkou, bez „-0,0“.
+fn cislo(mm: f64) -> String {
+    let mm = desetiny(mm);
+    let mm = if mm == 0.0 { 0.0 } else { mm };
+    format!("{mm:.1}").replace('.', ",")
+}
+
+/// Rámeček pro políčko; nezadaný prázdný.
+fn ramecek(mm: Option<f64>) -> String {
+    mm.map(cislo).unwrap_or_default()
+}
+
+/// Rámečky s novou hodnotou na straně `side`.
+fn se_stranou(mut b: SideBezels, side: Side, mm: Option<f64>) -> SideBezels {
+    match side {
+        Side::Left => b.left = mm,
+        Side::Right => b.right = mm,
+        Side::Top => b.top = mm,
+        Side::Bottom => b.bottom = mm,
+    }
+    b
+}
+
+/// Vrátí do políčka, ze kterého přišla událost, text `text` (po neplatném zadání).
+fn vratit(ev: &Event, text: &str) {
+    if let Some(policko) = ev
+        .target()
+        .and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok())
+    {
+        policko.set_value(text);
+    }
+}
+
+/// Buňky tabulky s údaji o displeji ze systému.
+fn udaje(displej: Option<&DisplayView>) -> impl IntoView + use<> {
+    let (rozliseni, otoceni, velikost, vestaveny) = match displej {
+        Some(d) => (
+            format!("{} × {} px", d.pixel_size.width, d.pixel_size.height),
+            format!("{}°", d.rotation.degrees()),
+            format!(
+                "{} × {} mm",
+                d.size_mm.width.round(),
+                d.size_mm.height.round()
+            ),
+            if d.builtin { "ano" } else { "" },
+        ),
+        None => Default::default(),
+    };
+    view! {
+        <td>{rozliseni}</td>
+        <td>{otoceni}</td>
+        <td>{velikost}</td>
+        <td>{vestaveny}</td>
+    }
+}
+
 #[component]
 pub fn Stul(
     nacteno: Nacteno,
@@ -95,6 +162,10 @@ pub fn Stul(
     krajeni: LocalResource<Result<CutStatus, String>>,
     /// Chyba použití rozmístění; žije v `App`, aby ji nesmazalo nové načtení.
     selhani: RwSignal<Option<String>>,
+    /// Displeje sestavy ze systému v pořadí rozmístění (tabulka „Podrobnosti“).
+    displeje: Vec<DisplayView>,
+    /// Znovu načte rozmístění (po uložení rámečků).
+    obnovit: Callback<()>,
 ) -> impl IntoView {
     let Nacteno { view, nahled } = nacteno;
     let pocet = view.layout.displays.len();
@@ -303,14 +374,111 @@ pub fn Stul(
 
     let poloha = move || {
         let i = vybrany()?;
-        let l = normalized(&layout());
-        let r = l.displays.get(i)?.rect;
+        let (x, y) = position_from_reference(&layout(), i)?;
         let jmeno = view.with_value(|v| v.names.get(i).cloned().unwrap_or_default());
         Some(format!(
             "{jmeno}: x {} mm · y {} mm",
-            r.x.round(),
-            r.y.round()
+            x.round() + 0.0,
+            y.round() + 0.0
         ))
+    };
+
+    // Chyba zadání v tabulce (neplatné číslo nebo neuložené rámečky).
+    let chyba_cisel = RwSignal::new(None::<String>);
+    let vztazny = move || reference_index(&layout());
+    let poloha_os = move |i: usize, osa_x: bool| {
+        position_from_reference(&layout(), i).map(|(x, y)| if osa_x { x } else { y })
+    };
+    let zadat_polohu = move |i: usize, osa_x: bool, ev: Event| {
+        let puvodni = poloha_os(i, osa_x).map(cislo).unwrap_or_default();
+        let hodnota = match parse_position(&event_target_value(&ev)) {
+            Ok(hodnota) => hodnota,
+            Err(e) => {
+                chyba_cisel.set(Some(e.to_string()));
+                vratit(&ev, &puvodni);
+                return;
+            }
+        };
+        let Some((x, y)) = position_from_reference(&layout(), i) else {
+            return;
+        };
+        let (x, y) = if osa_x { (hodnota, y) } else { (x, hodnota) };
+        chyba_cisel.set(None);
+        upravit(&mut |e| {
+            set_position_from_reference(&mut e.layout, i, x, y);
+            e.selected = Some(i);
+        });
+        prepocitat();
+    };
+    let ramecky = move |i: usize| view.with_value(|v| v.bezels.get(i).copied().unwrap_or_default());
+    let zadat_ramecek = move |i: usize, side: Side, ev: Event| {
+        let puvodni = ramecek(ramecky(i).side(side));
+        let hodnota = match parse_bezel(&event_target_value(&ev)) {
+            Ok(hodnota) => hodnota,
+            Err(e) => {
+                chyba_cisel.set(Some(e.to_string()));
+                vratit(&ev, &puvodni);
+                return;
+            }
+        };
+        let nove = se_stranou(ramecky(i), side, hodnota);
+        let key = view.with_value(|v| v.key.clone());
+        wasm_bindgen_futures::spawn_local(async move {
+            match tauri::ulozit_ramecky(&key, i, &nove).await {
+                Ok(()) => {
+                    let _ = chyba_cisel.try_set(None);
+                    obnovit.run(());
+                }
+                Err(text) => {
+                    let _ = chyba_cisel.try_set(Some(format!("Rámeček nejde uložit: {text}")));
+                    vratit(&ev, &puvodni);
+                }
+            }
+        });
+    };
+    let radek = move |i: usize| {
+        let jmeno = view.with_value(|v| v.names.get(i).cloned().unwrap_or_default());
+        let policko_polohy = move |osa_x: bool| {
+            view! {
+                <td>
+                    <input
+                        class="cislo"
+                        type="text"
+                        inputmode="decimal"
+                        prop:value=move || poloha_os(i, osa_x).map(cislo).unwrap_or_default()
+                        disabled=move || !lze_upravit() || vztazny() == Some(i)
+                        on:change=move |ev| zadat_polohu(i, osa_x, ev)
+                    />
+                </td>
+            }
+        };
+        let policko_ramecku = move |side: Side| {
+            view! {
+                <td>
+                    <input
+                        class="cislo"
+                        type="text"
+                        inputmode="decimal"
+                        placeholder="7,5"
+                        prop:value=ramecek(ramecky(i).side(side))
+                        disabled=zaneprazdneno
+                        on:change=move |ev| zadat_ramecek(i, side, ev)
+                    />
+                </td>
+            }
+        };
+        view! {
+            <tr>
+                <td>{jmeno}</td>
+                {udaje(displeje.get(i))}
+                {policko_polohy(true)}
+                {policko_polohy(false)}
+                {policko_ramecku(Side::Left)}
+                {policko_ramecku(Side::Right)}
+                {policko_ramecku(Side::Top)}
+                {policko_ramecku(Side::Bottom)}
+            </tr>
+        }
     };
 
     let podle_systemu = move |_| {
@@ -374,5 +542,27 @@ pub fn Stul(
             .map(|text| {
                 view! { <p class="chyba">{format!("Náhled obrázku nejde načíst: {text}")}</p> }
             })}
+        <details>
+            <summary>"Podrobnosti"</summary>
+            <table>
+                <thead>
+                    <tr>
+                        <th>"Displej"</th>
+                        <th>"Rozlišení"</th>
+                        <th>"Otočení"</th>
+                        <th>"Velikost"</th>
+                        <th>"Vestavěný"</th>
+                        <th>"x (mm)"</th>
+                        <th>"y (mm)"</th>
+                        <th>"Rámeček vlevo"</th>
+                        <th>"vpravo"</th>
+                        <th>"nahoře"</th>
+                        <th>"dole"</th>
+                    </tr>
+                </thead>
+                <tbody>{(0..pocet).map(radek).collect_view()}</tbody>
+            </table>
+            {move || chyba_cisel.get().map(|text| view! { <p class="chyba">{text}</p> })}
+        </details>
     }
 }

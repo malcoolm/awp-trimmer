@@ -121,6 +121,13 @@ summary {
   color: #c0392b;
 }
 
+input.cislo {
+  width: 5em;
+  text-align: right;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
 @media (prefers-color-scheme: dark) {
   .chyba {
     color: #ff6b5b;

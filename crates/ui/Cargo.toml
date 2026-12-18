@@ -19,6 +19,7 @@ web-sys = { version = "0.3", features = [
   "Blob",
   "BlobPropertyBag",
   "Element",
+  "HtmlInputElement",
   "KeyboardEvent",
   "PointerEvent",
   "Url",

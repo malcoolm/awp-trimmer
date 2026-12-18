@@ -1,6 +1,7 @@
 //! Most na Tauri (`app.withGlobalTauri: true`): `window.__TAURI__.core.invoke`
 //! a `window.__TAURI__.event.listen`.
 
+use awp_core::bezel::SideBezels;
 use awp_core::layout::PhysicalLayout;
 use awp_core::view::{CutStatus, LayoutView, SetupView};
 use serde::Serialize;
@@ -93,6 +94,22 @@ struct Pouziti<'a> {
 /// na pozadí (výsledek hlásí událost `krajeni-zmeneno`).
 pub async fn pouzit_rozmisteni(key: &str, layout: &PhysicalLayout) -> Result<(), String> {
     invoke_with("pouzit_rozmisteni", args(&Pouziti { key, layout })?)
+        .await
+        .map(|_| ())
+        .map_err(|e| chyba(&e))
+}
+
+#[derive(Serialize)]
+struct Ramecky<'a> {
+    key: &'a str,
+    index: usize,
+    bezels: &'a SideBezels,
+}
+
+/// Příkaz `ulozit_ramecky`: uloží rámečky displeje `index` sestavy `key` (zobrazená
+/// orientace).
+pub async fn ulozit_ramecky(key: &str, index: usize, bezels: &SideBezels) -> Result<(), String> {
+    invoke_with("ulozit_ramecky", args(&Ramecky { key, index, bezels })?)
         .await
         .map(|_| ())
         .map_err(|e| chyba(&e))
