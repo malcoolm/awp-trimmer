@@ -220,3 +220,19 @@ monitor, otočení) se ověří po Novém roce na sestavě s Delly.
 | 7 | smažu hodnotu rámečku | políčko je prázdné s „7,5“, stůl hned počítá s 7,5 mm || OK (2026-12-18) |
 | 8 | Dell otočím na výšku a podívám se na rámečky zadané na šířku | strany odpovídají (dolní rámeček panelu je teď vlevo nebo vpravo podle směru otočení); ověří směr otočení v macOS || odloženo na sestavu s Delly |
 | 9 | do polohy zadám číslo s desetinnou čárkou i tečkou | obojí platí || OK (2026-12-18) |
+
+## Doladění zkušebním obrazcem (story #30)
+
+Příprava: aplikace z `cargo xtask dist` z `main` po story #30, nakrájená sestava (doma
+notebook + iPad přes Sidecar, po Novém roce 2× 24" + notebook). Log aplikace: spustit
+`AWP Trimmer.app/Contents/MacOS/awp-trimmer` z Terminálu.
+
+| # | Když … | pak … | Výsledek |
+|---|---|---|---|
+| 1 | kliknu „Doladit obrazcem“ | na všech displejích obrazec přes celou plochu, čáry navazují podle aktuálního rozmístění; Esc hned (bez kliknutí) vše zavře, nic se nezmění || |
+| 2 | kliknu na displej | modrý okraj, panel ukazuje posun 0 || |
+| 3 | šipka / Shift+šipka | obrazec na displeji se hned posune o 1 / 10 mm směrem šipky, ostatní displeje se nehnou, panel ukazuje posun || |
+| 4 | doladím, až čáry navazují, Enter | okna zmizí, krájí se, pozadí přes rámečky navazuje, stůl v okně ukazuje nové uložené rozmístění || |
+| 5 | posunu do překryvu a Enter | červený nádech, „Rozmístění nejde uložit: Displeje se překrývají“, nic se neuloží || |
+| 6 | během doladění zavřu notebook (nebo změním rozlišení) | okna zmizí, nic se neuloží || |
+| 7 | podívám se na horní lištu systému | zda zakrývá horní pruh obrazce (jen poznamenat) || |

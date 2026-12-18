@@ -255,6 +255,10 @@ z knihovny, Spouštět po přihlášení (zaškrtávací), Ukončit.
   Přesná čísla (#29): tabulka pod „Podrobnosti“ má u displeje polohu x, y v mm vůči
   vztažnému (největšímu) displeji, který je na 0, 0, a rámečky vlevo, vpravo, nahoře, dole.
   Poloha se chová jako tažení (uloží ji „Použít“), rámečky se uloží hned u monitoru.
+  Doladění obrazcem (#30, `2026-12-18-doladeni-obrazcem-design.md`): tlačítko „Doladit
+  obrazcem“ pod stolem otevře okna přes celé displeje se zkušebním obrazcem v mm. Displej se
+  vybere kliknutím, šipka posune jeho obrazec o 1 mm (se Shiftem o 10 mm), Enter rozmístění
+  uloží, nakrájí a nastaví pozadí, Esc doladění zruší. Změna sestavy doladění zruší.
 - **Použít** vyrenderuje a nastaví pozadí.
 - **Vizuální styl** (barvy, typografie, světlý/tmavý režim, animace) schvaluje autor nad
   mockupy. Plán má před implementací editoru a knihovny kontrolní bod „schválení mockupů“;
