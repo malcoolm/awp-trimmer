@@ -17,6 +17,7 @@ use crate::tauri;
 const POZADI: &str = "#111";
 /// Čáry mřížky (1 px).
 const MRIZKA: &str = "#2f6a99";
+const MRIZKA_PX: f64 = 1.0;
 /// Úhlopříčky (3 px).
 const UHLOPRICKA: &str = "#ffffff";
 /// Kružnice (2 px).
@@ -53,12 +54,24 @@ impl Prevod {
     }
 }
 
-/// Úsečka z `from` do `to` (mm na stole).
-fn usecka(ctx: &CanvasRenderingContext2d, p: &Prevod, from: (f64, f64), to: (f64, f64)) {
+/// Úsečka z `from` do `to` (px okna).
+fn usecka(ctx: &CanvasRenderingContext2d, from: (f64, f64), to: (f64, f64)) {
     ctx.begin_path();
-    ctx.move_to(p.x(from.0), p.y(from.1));
-    ctx.line_to(p.x(to.0), p.y(to.1));
+    ctx.move_to(from.0, from.1);
+    ctx.line_to(to.0, to.1);
     ctx.stroke();
+}
+
+/// Souřadnice `px` (px okna) přichycená na mřížku pixelů zařízení, aby vodorovná či svislá
+/// čára šířky `sirka` px byla ostrá: střed čáry s lichou šířkou v pixelech zařízení leží
+/// v půlce pixelu, se sudou na jeho hraně.
+fn prichytit(px: f64, sirka: f64, dpr: f64) -> f64 {
+    let posun = if (sirka * dpr).round() as i64 % 2 == 1 {
+        0.5
+    } else {
+        0.0
+    };
+    ((px * dpr).round() + posun) / dpr
 }
 
 /// Překreslí plátno podle stavu `stav` pro displej `index`; bez stavu plátno jen vyčistí.
@@ -108,13 +121,19 @@ fn kreslit(platno: &HtmlCanvasElement, stav: Option<&TuningView>, index: usize) 
         match tah {
             Stroke::Grid { from, to } => {
                 ctx.set_stroke_style_str(MRIZKA);
-                ctx.set_line_width(1.0);
-                usecka(&ctx, &p, from, to);
+                ctx.set_line_width(MRIZKA_PX);
+                let bod = |(x, y): (f64, f64)| {
+                    (
+                        prichytit(p.x(x), MRIZKA_PX, dpr),
+                        prichytit(p.y(y), MRIZKA_PX, dpr),
+                    )
+                };
+                usecka(&ctx, bod(from), bod(to));
             }
             Stroke::Diagonal { from, to } => {
                 ctx.set_stroke_style_str(UHLOPRICKA);
                 ctx.set_line_width(3.0);
-                usecka(&ctx, &p, from, to);
+                usecka(&ctx, (p.x(from.0), p.y(from.1)), (p.x(to.0), p.y(to.1)));
             }
             Stroke::Circle { center, radius } => {
                 ctx.set_stroke_style_str(KRUZNICE);
@@ -175,6 +194,8 @@ pub fn Doladeni(index: usize) -> impl IntoView {
         velikost.update(|v| *v = v.wrapping_add(1));
     });
     let klavesy = window_event_listener(ev::keydown, move |ev: KeyboardEvent| {
+        // Esc ruší vždy; šipky a Enter s modifikátorem (např. ⌘←) patří systému.
+        let modifikator = ev.meta_key() || ev.ctrl_key() || ev.alt_key();
         let krok = if ev.shift_key() {
             STEP_SHIFT_MM
         } else {
@@ -185,7 +206,7 @@ pub fn Doladeni(index: usize) -> impl IntoView {
             "ArrowRight" => (krok, 0.0),
             "ArrowUp" => (0.0, -krok),
             "ArrowDown" => (0.0, krok),
-            "Enter" => {
+            "Enter" if !modifikator => {
                 ev.prevent_default();
                 if !ev.repeat() {
                     spustit("potvrzení doladění", tauri::doladeni_potvrdit());
@@ -201,7 +222,14 @@ pub fn Doladeni(index: usize) -> impl IntoView {
             }
             _ => return,
         };
+        if modifikator {
+            return;
+        }
         ev.prevent_default();
+        // Bez vybraného displeje šipka nic nedělá (ani nevolá aplikaci).
+        if aktualni.with_untracked(|stav| stav.as_ref().and_then(|s| s.selected).is_none()) {
+            return;
+        }
         spustit("posun obrazce", tauri::doladeni_posun(dx, dy));
     });
     on_cleanup(move || {

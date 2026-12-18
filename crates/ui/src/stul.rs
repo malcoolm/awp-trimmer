@@ -479,12 +479,21 @@ pub fn Stul(
         upravit(&mut |e| e.layout = system.clone());
         prepocitat();
     };
+    // Doladění se právě spouští (ochrana proti dvojímu kliknutí).
+    let spousti = RwSignal::new(false);
     let doladit = move |_| {
+        if spousti.get_untracked() {
+            return;
+        }
+        spousti.set(true);
         selhani.set(None);
         let key = view.with(|v| v.key.clone());
         let rozmisteni = normalized(&layout());
         wasm_bindgen_futures::spawn_local(async move {
-            if let Err(text) = tauri::zahajit_doladeni(&key, &rozmisteni).await {
+            let vysledek = tauri::zahajit_doladeni(&key, &rozmisteni).await;
+            // Komponenta mohla mezitím zaniknout (nové načtení); signál pak už neplatí.
+            let _ = spousti.try_set(false);
+            if let Err(text) = vysledek {
                 selhani.set(Some(format!("Doladění nejde spustit: {text}")));
             }
         });
@@ -536,7 +545,7 @@ pub fn Stul(
             <button on:click=podle_systemu disabled=move || !lze_upravit()>
                 "Podle systému"
             </button>
-            <button on:click=doladit disabled=move || !lze_upravit()>
+            <button on:click=doladit disabled=move || !lze_upravit() || spousti.get()>
                 "Doladit obrazcem"
             </button>
             <button on:click=pouzit disabled=move || !lze_pouzit()>
