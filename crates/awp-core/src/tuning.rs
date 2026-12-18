@@ -145,6 +145,112 @@ pub fn offset_text(dx: f64, dy: f64) -> String {
     format!("posunuto o x {} mm, y {} mm", signed_mm(dx), signed_mm(dy))
 }
 
+/// Rozteč mřížky obrazce (mm).
+pub const GRID_MM: f64 = 50.0;
+/// Rozteč kružnic obrazce (mm).
+pub const CIRCLE_STEP_MM: f64 = 100.0;
+
+/// Jeden tah testovacího obrazce; souřadnice jsou v mm na stole.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum Stroke {
+    Grid { from: (f64, f64), to: (f64, f64) },
+    Diagonal { from: (f64, f64), to: (f64, f64) },
+    Circle { center: (f64, f64), radius: f64 },
+}
+
+fn is_valid(r: RectMm) -> bool {
+    [r.x, r.y, r.width, r.height].iter().all(|v| v.is_finite()) && r.width > 0.0 && r.height > 0.0
+}
+
+/// Protíná úsečka obdélník (včetně hran a případu, kdy leží celá uvnitř)? Liang–Barsky.
+fn segment_hits(from: (f64, f64), to: (f64, f64), r: RectMm) -> bool {
+    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+    let (mut t0, mut t1) = (0.0_f64, 1.0_f64);
+    let checks = [
+        (-dx, from.0 - r.x),
+        (dx, r.x + r.width - from.0),
+        (-dy, from.1 - r.y),
+        (dy, r.y + r.height - from.1),
+    ];
+    for (p, q) in checks {
+        if p == 0.0 {
+            if q < 0.0 {
+                return false;
+            }
+        } else {
+            let t = q / p;
+            if p < 0.0 {
+                t0 = t0.max(t);
+            } else {
+                t1 = t1.min(t);
+            }
+        }
+    }
+    t0 <= t1
+}
+
+/// Svislé nebo vodorovné čáry mřížky: násobky `GRID_MM` v rozsahu [`start`, `end`].
+fn grid_values(start: f64, end: f64) -> impl Iterator<Item = f64> {
+    let first = (start / GRID_MM).ceil() as i64;
+    let last = (end / GRID_MM).floor() as i64;
+    (first..=last).map(|k| k as f64 * GRID_MM)
+}
+
+/// Tahy obrazce, které protínají `area` (obdélník displeje); `outline` je obrys všech
+/// displejů na začátku doladění. Obrazec je vázaný na souřadnice stolu, takže posun `area`
+/// jím nehne. Při neplatném vstupu (nulový, záporný či nekonečný rozměr) vrací prázdný seznam.
+pub fn pattern(outline: RectMm, area: RectMm) -> Vec<Stroke> {
+    if !is_valid(outline) || !is_valid(area) {
+        return Vec::new();
+    }
+    let mut strokes = Vec::new();
+    let (right, bottom) = (area.x + area.width, area.y + area.height);
+    for x in grid_values(area.x, right) {
+        strokes.push(Stroke::Grid {
+            from: (x, area.y),
+            to: (x, bottom),
+        });
+    }
+    for y in grid_values(area.y, bottom) {
+        strokes.push(Stroke::Grid {
+            from: (area.x, y),
+            to: (right, y),
+        });
+    }
+    let (ox2, oy2) = (outline.x + outline.width, outline.y + outline.height);
+    for (from, to) in [
+        ((outline.x, outline.y), (ox2, oy2)),
+        ((ox2, outline.y), (outline.x, oy2)),
+    ] {
+        if segment_hits(from, to, area) {
+            strokes.push(Stroke::Diagonal { from, to });
+        }
+    }
+    let center = (
+        outline.x + outline.width / 2.0,
+        outline.y + outline.height / 2.0,
+    );
+    let nearest = {
+        let dx = (area.x - center.0).max(0.0).max(center.0 - right);
+        let dy = (area.y - center.1).max(0.0).max(center.1 - bottom);
+        dx.hypot(dy)
+    };
+    let farthest = {
+        let dx = (center.0 - area.x).abs().max((center.0 - right).abs());
+        let dy = (center.1 - area.y).abs().max((center.1 - bottom).abs());
+        dx.hypot(dy)
+    };
+    let first = ((nearest / CIRCLE_STEP_MM).ceil() as i64).max(1);
+    let last = (farthest / CIRCLE_STEP_MM).floor() as i64;
+    for k in first..=last {
+        strokes.push(Stroke::Circle {
+            center,
+            radius: k as f64 * CIRCLE_STEP_MM,
+        });
+    }
+    strokes
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -296,5 +402,97 @@ mod tests {
         t.nudge_pattern(2.0, 0.0);
         assert_eq!(t.layout.displays[0].rect.x, -2.0);
         assert_eq!(t.layout.displays[1], t.start.displays[1]);
+    }
+
+    fn rect(x: f64, y: f64, width: f64, height: f64) -> RectMm {
+        RectMm {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    fn grid_xs(strokes: &[Stroke]) -> Vec<f64> {
+        strokes
+            .iter()
+            .filter_map(|s| match s {
+                Stroke::Grid { from, to } if from.0 == to.0 => Some(from.0),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn grid_lines_inside_area() {
+        let strokes = pattern(rect(0.0, 0.0, 1000.0, 300.0), rect(60.0, 0.0, 100.0, 40.0));
+        assert_eq!(grid_xs(&strokes), vec![100.0, 150.0]);
+        let ys: Vec<f64> = strokes
+            .iter()
+            .filter_map(|s| match s {
+                Stroke::Grid { from, to } if from.1 == to.1 => Some(from.1),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ys, vec![0.0]);
+    }
+
+    #[test]
+    fn pattern_is_anchored() {
+        let o = rect(0.0, 0.0, 1000.0, 300.0);
+        let a = pattern(o, rect(60.0, 0.0, 100.0, 40.0));
+        let b = pattern(o, rect(67.0, 0.0, 100.0, 40.0));
+        let (xa, xb) = (grid_xs(&a), grid_xs(&b));
+        for x in xa.iter().filter(|x| xb.contains(x)) {
+            assert_eq!(x % GRID_MM, 0.0);
+        }
+        assert!(xa.contains(&100.0) && xb.contains(&100.0));
+    }
+
+    #[test]
+    fn diagonals_are_outline_corners() {
+        let o = rect(0.0, 0.0, 1000.0, 300.0);
+        let strokes = pattern(o, o);
+        assert!(strokes.contains(&Stroke::Diagonal {
+            from: (0.0, 0.0),
+            to: (1000.0, 300.0)
+        }));
+        assert!(strokes.contains(&Stroke::Diagonal {
+            from: (1000.0, 0.0),
+            to: (0.0, 300.0)
+        }));
+    }
+
+    #[test]
+    fn diagonal_outside_area_is_skipped() {
+        let strokes = pattern(
+            rect(0.0, 0.0, 1000.0, 300.0),
+            rect(5000.0, 5000.0, 100.0, 100.0),
+        );
+        assert!(!strokes.iter().any(|s| matches!(s, Stroke::Diagonal { .. })));
+    }
+
+    #[test]
+    fn circles_crossing_area_only() {
+        let strokes = pattern(rect(0.0, 0.0, 1000.0, 300.0), rect(0.0, 0.0, 100.0, 100.0));
+        let circles: Vec<&Stroke> = strokes
+            .iter()
+            .filter(|s| matches!(s, Stroke::Circle { .. }))
+            .collect();
+        assert_eq!(
+            circles,
+            vec![&Stroke::Circle {
+                center: (500.0, 150.0),
+                radius: 500.0
+            }]
+        );
+    }
+
+    #[test]
+    fn degenerate_input_gives_empty_pattern() {
+        let o = rect(0.0, 0.0, 1000.0, 300.0);
+        assert!(pattern(o, rect(0.0, 0.0, 0.0, 100.0)).is_empty());
+        assert!(pattern(o, rect(0.0, 0.0, f64::NAN, 100.0)).is_empty());
+        assert!(pattern(rect(0.0, 0.0, -1.0, 300.0), o).is_empty());
     }
 }
